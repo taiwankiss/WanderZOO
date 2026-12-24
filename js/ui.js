@@ -1,5 +1,8 @@
 import { pad } from './util.js';
 import { FACILITIES } from './icons.js';
+import { pulso } from './pulso.js';
+import { Share } from 'pulsoicon-core/icons/share.js';
+import { Check } from 'pulsoicon-core/icons/check.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -11,6 +14,8 @@ export function createUI(data, on) {
   const zoneById = new Map(data.zones.map((z) => [z.id, z]));
   const panel = $('#panel');
   const card = $('#card');
+  // 小頭像用 160×160 的縮圖（每種動物資料夾的 t.webp），不載整張照片
+  const thumb = (file) => file.replace(/[^/]+$/, 't.webp');
   const isMobile = () => matchMedia('(max-width: 760px)').matches;
   // 電腦版但視窗不夠寬（左邊卡片＋右邊選單會把地圖擠沒）：卡片和選單一次只出現一個（ui.css 同一個斷點）
   const isNarrow = () => matchMedia('(min-width: 761px) and (max-width: 1199px)').matches;
@@ -23,11 +28,21 @@ export function createUI(data, on) {
   $('#panel-sub').textContent = `${data.zones.length} 個園區、${animals.length} 種動物，點園區看看裡面有誰。`;
   $('#disclaimer').textContent = data.meta.disclaimer;
 
-  // 手機版地圖兩側的箭頭：照編號換到上一個／下一個動物
-  document.querySelectorAll('.map-nav').forEach((b) => b.addEventListener('click', () => {
-    const i = animals.findIndex((a) => a.id === selected), next = animals[i + Number(b.dataset.step)];
+  // 照編號換到上一個／下一個動物：手機版是地圖兩側的箭頭，電腦版是鍵盤左右方向鍵。
+  // 還沒選動物、但打開了某個園區時，從那一區的第一隻（或最後一隻）開始
+  function step(dir) {
+    let next;
+    if (selected) next = animals[animals.findIndex((a) => a.id === selected) + dir];
+    else if (zoneCard && !card.hidden) { const kids = animals.filter((a) => a.zone === zoneCard); next = dir > 0 ? kids[0] : kids[kids.length - 1]; }
     if (next) on.select(next.id);
-  }));
+    return !!next;
+  }
+  document.querySelectorAll('.map-nav').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.step))));
+  addEventListener('keydown', (e) => {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable], .track')) return; // 照片列有焦點時，方向鍵留給照片左右捲
+    if (step(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+  });
 
   // 時段：像 3D Home 的時間軸，一條細線串起四個點，墨線填到目前的時段，外圈會滑過去
   const slotsEl = $('#slots');
@@ -156,6 +171,8 @@ export function createUI(data, on) {
     return ['', ''];
   }
 
+  // 官網的活動資訊（場次時間是自己設的示意，真正的活動以官網為準）
+  const OFFICIAL_EVENTS = 'https://www.zoo.gov.taipei/';
   const QUIZ_N = 5;
   // 依分數給評價（分數只算第一次就答對的題目）
   function rating(score, name) {
@@ -215,11 +232,12 @@ export function createUI(data, on) {
           <button type="button" class="more" aria-expanded="false">閱讀完整介紹 ▾</button>
         </section>
 
-        <h4><span>今日場次</span><em>示意</em></h4>
+        <h4><span>今日場次</span><em>示意・非官方時刻</em></h4>
         <ul class="sessions">${a.sessions.map((s) => {
           const [cls, label] = sessionState(s.time);
           return `<li class="${cls}"><time>${s.time}</time><span>${esc(s.type)}</span>${label ? `<b>${label}</b>` : ''}</li>`;
         }).join('')}</ul>
+        <p class="sess-note">場次時間是示意，不是動物園真正的時刻表；實際的導覽、餵食活動請看<a href="${OFFICIAL_EVENTS}" target="_blank" rel="noopener">臺北市立動物園官網</a>。</p>
 
         <h4><span>隨堂小考</span><span class="score" data-progress></span></h4>
         <div class="quiz" data-quiz></div>
@@ -231,6 +249,7 @@ export function createUI(data, on) {
         <p class="note">資料為草稿，發布前需對照臺北市立動物園官網查核；場次時間為示意。</p>
       </div>`;
     card.querySelector('.close').addEventListener('click', () => on.close());
+    addShare(a);
     card.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => b.dataset.go && on.select(b.dataset.go)));
 
     // 介紹超過一個篇幅就先收起來，按「閱讀完整介紹」才展開
@@ -271,6 +290,49 @@ export function createUI(data, on) {
     card.scrollTop = 0;
   }
 
+  // 複製文字：先用 Clipboard API，不允許時（例如被內嵌、沒有權限）改用舊的 execCommand
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* 往下試舊方法 */ }
+    const ta = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  // 分享這隻動物：手機（和支援的瀏覽器）叫出系統的分享選單；不支援就複製連結。網址帶 #動物id，打開直接看到這隻
+  function addShare(a) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'share';
+    btn.setAttribute('aria-label', `分享${a.name}`);
+    btn.append(pulso(Share, { size: 17, strokeWidth: 2.1 }), Object.assign(document.createElement('span'), { className: 'tip', textContent: '分享' }));
+    card.querySelector('.card-top').prepend(btn);
+    const tip = btn.querySelector('.tip');
+    let timer = 0;
+    btn.addEventListener('click', async () => {
+      const url = `${location.href.split('#')[0]}#${a.id}`;
+      const info = { title: `${a.name}｜Wander ZOO`, text: `在 Wander ZOO 認識${a.name}：${a.summary}`, url };
+      if (navigator.share && (!navigator.canShare || navigator.canShare(info))) {
+        try { await navigator.share(info); return; } catch (e) { if (e.name === 'AbortError') return; } // 使用者自己取消就不做別的
+      }
+      if (!(await copyText(url))) { try { prompt('複製這個連結分享給朋友：', url); } catch { /* 有些內嵌環境不給跳視窗 */ } return; }
+      // 複製好了：icon 換成打勾、旁邊說「已複製連結」，兩秒後換回來
+      btn.classList.add('done');
+      tip.textContent = '已複製連結';
+      btn.querySelector('svg').replaceWith(pulso(Check, { size: 17, strokeWidth: 2.4 }));
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!btn.isConnected) return;
+        btn.classList.remove('done');
+        tip.textContent = '分享';
+        btn.querySelector('svg').replaceWith(pulso(Share, { size: 17, strokeWidth: 2.1 }));
+      }, 2000);
+    });
+  }
+
   // 園區卡片：頂端是園區色＋三張動物照片拼貼和園區大字，下面是數字、介紹、住在這裡的動物
   function renderZoneCard(id) {
     const z = zoneById.get(id), n = data.zones.indexOf(z);
@@ -301,7 +363,7 @@ export function createUI(data, on) {
         <ul class="zanimals">${kids.map((a) => {
           const ph = data.photos?.[a.id]?.[0]?.file;
           return `<li><button type="button" data-go="${a.id}" style="--c:${a.color}">
-            <span class="th">${ph ? `<img src="${esc(ph)}" alt="" loading="lazy">` : `<b>${esc(a.name[0])}</b>`}</span>
+            <span class="th">${ph ? `<img src="${esc(thumb(ph))}" alt="" loading="lazy">` : `<b>${esc(a.name[0])}</b>`}</span>
             <span class="nm">${esc(a.name)}<small>${esc(a.en)}</small></span>
             <i class="awake ${isActive(a) ? 'on' : ''}" title="${isActive(a) ? '活動中' : '休息中'}"></i>
           </button></li>`;

@@ -50,6 +50,15 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .label-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 
 /* 開場布幕：上下兩片，中間浮出站名；拉開前介面先藏起來 */
+/* 3D 地圖跑不起來時的說明（index.html 的 #fail）：蓋在開場布幕上面 */
+#fail { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: var(--cream); }
+#fail[hidden] { display: none; }
+#fail .fail-box { max-width: 420px; padding: 28px 26px 24px; border-radius: 22px; background: var(--paper); box-shadow: var(--shadow); color: var(--ink); }
+#fail .fail-k { margin: 0 0 10px; font: 500 11px var(--mono, monospace); letter-spacing: .2em; text-transform: uppercase; color: var(--accent-ink); }
+#fail h2 { margin: 0 0 10px; font-size: 21px; font-weight: 900; letter-spacing: .03em; line-height: 1.35; }
+#fail p:not(.fail-k) { margin: 0; font-size: 14.5px; line-height: 1.75; color: var(--ink-2); }
+#fail button { margin-top: 20px; padding: 10px 20px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 700; }
+#fail button:hover { background: var(--accent-ink); }
 #opening { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
 #opening .op-curtain { position: absolute; left: 0; right: 0; height: 50.5%; background: var(--cream); }
 #opening .op-curtain.top { top: 0; background: linear-gradient(#efe8d6, var(--cream)); }
@@ -239,6 +248,21 @@ body.night .rail button:not([aria-pressed="true"]):not([aria-expanded="true"]) {
 }
 #card .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 #card .close:hover { transform: rotate(90deg); }
+/* 分享鈕：在關閉鈕左邊，同一種玻璃圓鈕；滑過時左邊浮出「分享」，複製好連結時變成「已複製連結」 */
+#card .share {
+  position: absolute; top: 12px; right: 54px; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--ink);
+  background: rgba(255, 252, 246, .78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px rgba(30, 43, 35, .16);
+}
+#card .share .tip {
+  position: absolute; right: calc(100% + 6px); top: 50%; translate: 4px -50%; white-space: nowrap; pointer-events: none;
+  padding: 4px 9px; border-radius: 999px; background: rgba(28, 38, 33, .82); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  opacity: 0; transition: opacity .18s, translate .18s;
+}
+#card .share:focus-visible .tip, #card .share.done .tip { opacity: 1; translate: 0 -50%; }
+@media (hover: hover) { #card .share:hover .tip { opacity: 1; translate: 0 -50%; } }
+#card .share.done { color: #fff; background: var(--c); }
 #card .body { position: relative; padding: 16px 22px 20px; }
 .eyebrow { font: 500 11px var(--mono); letter-spacing: .12em; color: var(--accent-ink); margin: 0 0 6px; text-transform: uppercase; }
 #card .eyebrow { display: flex; align-items: center; gap: 7px; color: var(--ink-2); letter-spacing: .08em; margin-top: 4px; }
@@ -305,6 +329,8 @@ body.night .rail button:not([aria-pressed="true"]):not([aria-expanded="true"]) {
 .sessions b { margin-left: auto; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--c); color: #fff; }
 .sessions li.done { opacity: .5; }
 .sessions li.done b { background: var(--off); }
+.sess-note { margin: 8px 2px 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.sess-note a { color: var(--accent-ink); text-underline-offset: 2px; }
 
 .score { font: 500 12px var(--mono); color: var(--c); letter-spacing: 0; }
 /* 隨堂小考：深色底白字 */
@@ -554,5 +580,5 @@ body.night .rail button:not([aria-pressed="true"]):not([aria-expanded="true"]) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
-/* 建築名稱互相重疊時，被壓到的那個先藏起來（main.js 的 declutter） */
-.label-layer .zone-sm.clash { opacity: 0 !important; }
+/* 名稱互相重疊、或被卡片／選單蓋住時，先藏起來（main.js 的 declutter） */
+.label-layer .zone3d.clash { opacity: 0 !important; pointer-events: none !important; }

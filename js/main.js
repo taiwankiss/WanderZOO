@@ -468,20 +468,26 @@ function declutter() {
     if (r.width) boxes.push({ el, r });
   }
   boxes.sort((a, b) => b.r.bottom - a.r.bottom);
-  // 園區大名稱（例如「大貓熊館 Giant Panda House」）比建築名稱重要：看得到時先佔位，壓到它的建築名稱藏起來
-  const kept = [];
-  for (const el of labels.domElement.querySelectorAll('.zone3d:not(.zone-sm)')) {
-    if (el.parentElement.style.display === 'none' || +getComputedStyle(el).opacity < 0.1) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width) kept.push(r);
-  }
-  // 被卡片、右側選單蓋住一半的建築名稱也藏起來（不要露出半截字）
+  // 卡片、右側選單：被它們蓋住一部分的名稱都藏起來（不要露出半截字）
+  const covers = [];
   for (const el of [cardEl, panelEl]) {
     const r = el.getBoundingClientRect();
-    if (r.width && !el.hidden && +getComputedStyle(el).opacity > 0.1) kept.push(r);
+    if (r.width && !el.hidden && +getComputedStyle(el).opacity > 0.1) covers.push(r);
+  }
+  const hit = (r, k, gx = 4, gy = 2) => r.left < k.right + gx && r.right > k.left - gx && r.top < k.bottom + gy && r.bottom > k.top - gy;
+  // 園區大名稱（例如「大貓熊館 Giant Panda House」）比建築名稱重要：看得到時先佔位，壓到它的建築名稱藏起來；
+  // 但它自己被卡片或選單蓋住時也藏起來（電腦版鏡頭靠近大貓熊館時，名稱常被左邊卡片切掉一半）
+  const kept = [...covers];
+  for (const el of labels.domElement.querySelectorAll('.zone3d:not(.zone-sm)')) {
+    if (el.parentElement.style.display === 'none') continue;
+    const r = el.getBoundingClientRect();
+    const under = r.width > 0 && covers.some((k) => hit(r, k, 0, 0));
+    el.classList.toggle('clash', under);
+    if (under || +getComputedStyle(el).opacity < 0.1) continue;
+    if (r.width) kept.push(r);
   }
   for (const b of boxes) {
-    if (kept.some((k) => b.r.left < k.right + 4 && b.r.right > k.left - 4 && b.r.top < k.bottom + 2 && b.r.bottom > k.top - 2)) b.el.classList.add('clash');
+    if (kept.some((k) => hit(b.r, k))) b.el.classList.add('clash');
     else kept.push(b.r);
   }
 }

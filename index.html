@@ -12,15 +12,16 @@
   <meta property="og:site_name" content="Wander ZOO">
   <meta property="og:title" content="Wander ZOO｜臺北市立動物園 3D 島嶼導覽">
   <meta property="og:description" content="用 3D 小模型逛臺北市立動物園的海上群島。點園區、點展場認識動物，切換時段看誰醒著、誰在睡。（非官方）">
-  <meta property="og:url" content="https://taiwankiss.github.io/WanderZOO/">
-  <meta property="og:image" content="https://taiwankiss.github.io/WanderZOO/images/og.jpg">
+  <link rel="canonical" href="https://weilee01.com/wanderzoo/">
+  <meta property="og:url" content="https://weilee01.com/wanderzoo/">
+  <meta property="og:image" content="https://weilee01.com/wanderzoo/images/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:locale" content="zh_TW">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Wander ZOO｜臺北市立動物園 3D 島嶼導覽">
   <meta name="twitter:description" content="用 3D 小模型逛臺北市立動物園的海上群島。（非官方）">
-  <meta name="twitter:image" content="https://taiwankiss.github.io/WanderZOO/images/og.jpg">
+  <meta name="twitter:image" content="https://weilee01.com/wanderzoo/images/og.jpg">
   <link rel="icon" type="image/png" href="images/favicon.png">
   <link rel="apple-touch-icon" href="images/favicon.png">
   <meta name="theme-color" content="#9fd67f">
@@ -33,7 +34,8 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-      "motion": "https://cdn.jsdelivr.net/npm/motion@12.23.12/+esm"
+      "motion": "https://cdn.jsdelivr.net/npm/motion@12.23.12/+esm",
+      "pulsoicon-core/": "https://cdn.jsdelivr.net/npm/pulsoicon-core@6.2.0/dist/"
     }
   }
   </script>
@@ -112,7 +114,46 @@
       </div>
     </aside>
   </main>
-  <script type="module" src="js/opening.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <!-- 3D 地圖跑不起來時的說明：裝置不支援 WebGL，或程式、資料載入失敗（網址加 ?nogl 可以預覽） -->
+  <div id="fail" role="alert" hidden>
+    <div class="fail-box">
+      <p class="fail-k">Wander ZOO</p>
+      <div data-k="gl" hidden>
+        <h2>這台裝置沒辦法顯示 3D 地圖</h2>
+        <p>Wander ZOO 需要瀏覽器支援 WebGL。請改用最新版的 Chrome、Safari、Edge 或 Firefox；如果已經是了，請到瀏覽器設定開啟「硬體加速」後再試一次。</p>
+      </div>
+      <div data-k="load" hidden>
+        <h2>地圖載入時出了問題</h2>
+        <p>可能是網路不穩，或瀏覽器版本太舊。請重新整理再試一次。</p>
+      </div>
+      <button type="button" onclick="location.reload()">重新整理</button>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var shown = false;
+    function fail(kind) {
+      if (shown) return;
+      shown = true;
+      var el = document.getElementById('fail');
+      el.querySelector('[data-k="' + kind + '"]').hidden = false;
+      el.hidden = false;
+      document.body.classList.add('failed');
+    }
+    window.__zooFail = fail;
+    var ok = false;
+    try { var c = document.createElement('canvas'); ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) {}
+    if (!ok || /[?&]nogl\b/.test(location.search)) return fail('gl');
+    // 開場布幕還沒拉開前出錯（程式或資料抓不到），就換成說明，不要一直卡在開場
+    function onErr(e) {
+      if (e && e.filename && !/^https?:/.test(e.filename)) return; // 瀏覽器擴充功能自己的錯誤不算
+      if (document.body.classList.contains('opening')) fail('load');
+    }
+    addEventListener('error', onErr);
+    addEventListener('unhandledrejection', onErr);
+  })();
+  </script>
+  <script type="module" src="js/opening.js" onerror="__zooFail('load')"></script>
+  <script type="module" src="js/main.js" onerror="__zooFail('load')"></script>
 </body>
 </html>

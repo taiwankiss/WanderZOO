@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rng, mat, skinRig } from './util.js';
+import { rng, mat, skinRig, breathe } from './util.js';
 import { groundY } from './world.js';
 
 const SHIRTS = ['#e07a4c', '#4f7cac', '#f2c14e', '#6aa36f', '#d65a7a', '#7a6bb0', '#f3f0e8', '#3a8f8a', '#ef9f6b'];
@@ -174,12 +174,13 @@ function ridePose(mb, ph, moving) {
 }
 
 // 遊客沿著步道散步，偶爾停下來看動物
-export function spawnVisitors(scene, paths) {
+export async function spawnVisitors(scene, paths) {
   const R = rng(5);
   const walkers = [];
   for (const path of paths) {
     const len = path.curve.getLength();
     for (let i = 0; i < path.walkers; i++) {
+      await breathe();
       const p = party(R);
       skinRig(p.root); // 整組遊客合併成一個 SkinnedMesh（每個關節一根骨頭），一組只畫一次
       scene.add(p.root);

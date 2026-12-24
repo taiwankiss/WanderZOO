@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rng, mat, lerp, approach, angleDiff, bakeRig, skinRig } from './util.js';
+import { rng, mat, lerp, approach, angleDiff, bakeRig, skinRig, breathe } from './util.js';
 import { FLOOR, groundY } from './world.js';
 
 // 參數化的四足動物：每個物種只是一組比例與顏色
@@ -900,12 +900,13 @@ const inPool = (p, R, k = 0.6) => {
   return { x: p.x + Math.cos(ang) * p.rx * r, z: p.z + Math.sin(ang) * p.rz * r };
 };
 
-export function spawnAnimals(scene, data) {
+export async function spawnAnimals(scene, data) {
   const R = rng(23);
   const herd = [];
   const tops = new Map(); // 每種動物站著時的高度，名牌放在牠頭上
   const box = new THREE.Box3();
   for (const info of data.animals) {
+    await breathe();
     const e = info.enclosure;
     for (let i = 0; i < 1; i++) { // 每種動物只放一隻（使用者：動物不要有複數）
       const spec = { ...SPECIES[info.model] };

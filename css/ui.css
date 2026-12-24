@@ -59,7 +59,8 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 #fail p:not(.fail-k) { margin: 0; font-size: 14.5px; line-height: 1.75; color: var(--ink-2); }
 #fail button { margin-top: 20px; padding: 10px 20px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 700; }
 #fail button:hover { background: var(--accent-ink); }
-#opening { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+#opening { position: absolute; inset: 0; z-index: 30; } /* 蓋住還看不見的按鈕：地圖還沒蓋好就點會出錯 */
+#opening.open { pointer-events: none; }
 #opening .op-curtain { position: absolute; left: 0; right: 0; height: 50.5%; background: var(--cream); }
 #opening .op-curtain.top { top: 0; background: linear-gradient(#efe8d6, var(--cream)); }
 #opening .op-curtain.bottom { bottom: 0; background: linear-gradient(var(--cream), #ece4cf); }

@@ -67,9 +67,17 @@ export function angleDiff(a, b) {
   return d;
 }
 
+// 開場不要卡住：蓋場景的長工作每做滿約 12 毫秒就讓出一次主執行緒，瀏覽器才能繼續畫開場動畫、回應操作。
+// 用法是在迴圈裡 `await breathe()`；還沒做滿就立刻往下走，幾乎不花時間，做的順序和結果都不變。
+// （不用 requestAnimationFrame：分頁在背景時它會停住）
+const channel = new MessageChannel(), waiting = [];
+let sliceEnd = 0;
+channel.port1.onmessage = () => { sliceEnd = performance.now() + 12; waiting.shift()?.(); };
+export const breathe = () => (performance.now() < sliceEnd ? undefined : new Promise((r) => { waiting.push(r); channel.port2.postMessage(0); }));
+
 // 效能：把同材質的小物件合併成一個 mesh，繪製次數從幾千次降到幾百次。
 // 合併後就不能再個別移動，所以會動、會切換顯示、要被點選的物件要標 userData.dynamic，或由 skip 排除
-function mergeInto(parent, items) {
+function* mergeSteps(parent, items) {
   const byKey = new Map();
   for (const it of items) {
     const k = `${it.mesh.material.uuid}|${it.mesh.castShadow}|${it.mesh.receiveShadow}`;
@@ -88,8 +96,10 @@ function mergeInto(parent, items) {
     merged.receiveShadow = list[0].mesh.receiveShadow;
     for (const { mesh } of list) mesh.parent.remove(mesh);
     parent.add(merged);
+    yield;
   }
 }
+const mergeInto = (parent, items) => { for (const _ of mergeSteps(parent, items)); };
 const movable = (o, root, skip) => {
   for (let p = o; p && p !== root; p = p.parent) if (!p.visible || p.userData.dynamic || skip?.(p)) return true;
   return false;
@@ -97,14 +107,17 @@ const movable = (o, root, skip) => {
 const mergeable = (o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material);
 
 // 整個場景裡不會動的東西（展場造景、建築、步道…）合併到 root 底下
-export function bakeStatic(root, skip) {
+export function bakeStatic(root, skip) { mergeInto(root, staticItems(root, skip)); }
+// 同一件事，分段做（整個場景用這個）
+export async function bakeStaticSliced(root, skip) { for (const _ of mergeSteps(root, staticItems(root, skip))) await breathe(); }
+function staticItems(root, skip) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const items = [];
   root.traverse((o) => {
     if (mergeable(o) && !movable(o, root, skip)) items.push({ mesh: o, matrix: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
   });
-  mergeInto(root, items);
+  return items;
 }
 
 // 會動的模型（動物、遊客）：每個關節群組裡，跟著同一個關節動的小零件各自合併

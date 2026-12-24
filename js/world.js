@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { seaMaterial, seaGeometry, setShore, OCEAN_ON, FACETS, SHORE_ON } from './ocean.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng, mat, ribbon, curveOf, bakeStatic } from './util.js';
+import { rng, mat, ribbon, curveOf, bakeStatic, breathe } from './util.js';
 import { FACILITIES } from './icons.js';
 
 // 展場地面只比草地高一點點，動物就站在上面
@@ -351,7 +351,7 @@ function inPolygon(x, z, poly) {
   return c;
 }
 
-function makeTerrain(zones) {
+async function makeTerrain(zones) {
   const tints = zoneTints(zones);
   const g = new THREE.PlaneGeometry(1000, 1120, 300, 336);
   g.rotateX(-Math.PI / 2);
@@ -362,6 +362,7 @@ function makeTerrain(zones) {
   const flat = new THREE.Color(COLOR.grass), hill = new THREE.Color('#86b467'), high = new THREE.Color('#5d8d50'), bank = new THREE.Color('#7a9f58');
   const sand = new THREE.Color('#eadcb6');
   for (let i = 0; i < pos.count; i++) {
+    if (i % 301 === 0) await breathe(); // 每一排
     const x = pos.getX(i), z = pos.getZ(i);
     const h = terrainHeight(x, z);
     if (ISL) {
@@ -1111,12 +1112,13 @@ function islandTop(I) {
   if (!z) return new THREE.Color('#c4dc96');
   return z.flora === 'polar' ? new THREE.Color('#eaf3f7') : z.flora === 'savanna' ? new THREE.Color('#d8c27a') : new THREE.Color(z.color).lerp(new THREE.Color(COLOR.grass), 0.72);
 }
-function buildIslands(scene, R) {
+async function buildIslands(scene, R) {
   return buildTall(scene, R);
 }
 
 // 海上空曠的地方：離每座島的岸邊、每座橋都超過 d
-const seaClear = (x, z, d) => parkR(x, z) < 0.9 && !ISL.islands.some((I) => inPolygon(x, z, I.poly) || edgeDist(x, z, I.poly) < d) && !ISL.bridges.some((b) => {
+// （先看島的外框：離外框就已經超過 d 的島，不必算到每一段岸邊的距離，開場省下約三成的計算）
+const seaClear = (x, z, d) => parkR(x, z) < 0.9 && !ISL.islands.some((I) => x > I.x0 - d && x < I.x1 + d && z > I.z0 - d && z < I.z1 + d && (inPolygon(x, z, I.poly) || edgeDist(x, z, I.poly) < d)) && !ISL.bridges.some((b) => {
   const [ax, az] = b.a, [bx, bz] = b.b, dx = bx - ax, dz = bz - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
   return Math.hypot(x - ax - dx * k, z - az - dz * k) < d;
 }) && !(ISL.viaducts || []).some((v) => v.pts.some((p, i) => i % 3 === 0 && Math.hypot(x - p[0], z - p[1]) < d + 3)) // 第三版：船不穿過海上大橋
@@ -1270,7 +1272,7 @@ function loftWall(a, b, y0, y1, flat = false) {
 // 海面的離岸距離表（給卡通海用：岸邊浪花線、由淺到深的顏色）：海面切成 2 公尺一格，
 // 島（往外 2 公尺，岩壁底部比島面寬）、裝飾小島、外圍陸地（地形高過海面）算陸地，
 // 用畫布把島畫出來當遮罩，再用兩趟掃描（倒角距離）算每一格到最近陸地的距離，存成 0–64 公尺的灰階貼圖
-function bakeShore() {
+async function bakeShore() {
   if (!SHORE_ON) return;
   const W = 1000, H = 1120, S = 2, nx = W / S, nz = H / S, x0 = PARK.x - W / 2, z0 = PARK.z - H / 2;
   const cv = document.createElement('canvas');
@@ -1286,10 +1288,10 @@ function bakeShore() {
   }
   for (const q of ISL.decor || []) { c.beginPath(); c.arc(tx(q.x), tz(q.z), (q.r * 1.25 + 1.2) / S, 0, Math.PI * 2); c.fill(); }
   const img = c.getImageData(0, 0, nx, nz).data, d = new Float32Array(nx * nz);
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+  for (let j = 0; j < nz; j++) { await breathe(); for (let i = 0; i < nx; i++) {
     const k = j * nx + i;
     d[k] = img[k * 4 + 3] > 127 || terrainHeight(x0 + (i + 0.5) * S, z0 + (j + 0.5) * S) > 0 ? 0 : 1e9;
-  }
+  } }
   const D = Math.SQRT2;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i;
@@ -1455,7 +1457,7 @@ function beach(scene, R, movers) {
   };
 }
 
-function buildTall(scene, R) {
+async function buildTall(scene, R) {
   // 海面：PlaneGeometry 在 XY 平面，seaGeometry 錯開頂點後再轉平；低多邊形／中間版的三角面起伏見 ocean.js
   const sea = new THREE.Mesh(seaGeometry(1000, 1120, rng(5)).rotateX(-Math.PI / 2).translate(PARK.x, 0, PARK.z),
     seaMaterial(new THREE.MeshStandardMaterial({ color: TALL.sea, roughness: SHORE_ON ? 0.6 : OCEAN_ON ? 0.16 : 0.35, metalness: 0.05 }), { amp: FACETS ? 0.6 : 1, main: true }));
@@ -1469,6 +1471,7 @@ function buildTall(scene, R) {
   const iceCore = new THREE.MeshStandardMaterial({ color: '#9fd6ec', roughness: 0.2, emissive: '#7fc4e0', emissiveIntensity: 0.3, transparent: true, opacity: 0.45, depthWrite: false });
   const shelfM = TALL.shelf.map((c, i) => seaMaterial(new THREE.MeshStandardMaterial({ color: c, roughness: OCEAN_ON ? 0.3 : 0.45, polygonOffset: true, polygonOffsetFactor: -1 - i, polygonOffsetUnits: -1 - i }), { amp: 0.45 - i * 0.2, foam: false })); // 淺灘的水紋淡一點
   for (const I of ISL.islands) {
+    await breathe();
     const small = !I.zone || I.flora;
     if (!SHORE_ON) for (const [d, m, y] of [[small ? 5 : 8, shelfM[0], 0.02], [small ? 2.2 : 3.2, shelfM[1], 0.04]]) {
       const sh = new THREE.Mesh(new THREE.ShapeGeometry(flatShape(offsetPoly(I.poly, d))).rotateX(-Math.PI / 2), m);
@@ -1559,6 +1562,7 @@ function buildTall(scene, R) {
   const lampMat = new THREE.MeshStandardMaterial({ color: TALL.lamp, emissive: '#ff8a3a', emissiveIntensity: 0.55, roughness: 0.6 });
   const lantern = (x, y, z) => { scene.add(mesh(GEO.box, null, { material: post, x, z, y: y + 0.7, sx: 0.14, sy: 1.4, sz: 0.14 })); scene.add(mesh(GEO.ico, null, { material: lampMat, x, z, y: y + 1.55, sx: 0.32, sy: 0.38, sz: 0.32, shadow: false })); };
   for (const b of ISL.bridges) {
+    await breathe();
     const [ax, az] = b.a, [bx, bz] = b.b, len = Math.hypot(bx - ax, bz - az);
     if (len < 1 || b.k1 <= b.k0) continue;
     const ux = (bx - ax) / len, uz = (bz - az) / len, ry = Math.atan2(-uz, ux), nx = -uz, nz = ux;
@@ -1640,6 +1644,7 @@ function buildTall(scene, R) {
   // 海上的裝飾小島（不接橋）：有的有小房子、有的只有草皮、有的只是一片沙洲。先擺，船會避開（seaClear 會看 ISL.decor）
   ISL.decor = [];
   for (let i = 0, n = 0; i < 1500 && n < 14; i++) {
+    if (i % 32 === 0) await breathe();
     const x = PARK.x + (R() * 2 - 1) * PARK.rx * 0.85, z = PARK.z + (R() * 2 - 1) * PARK.rz * 0.85, r = 2.5 + R() * 3.5;
     if (!seaClear(x, z, r + 9) || ISL.decor.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r + 18)) continue;
     const kind = n % 3; // 0：小房子 1：草皮 2：沙洲
@@ -1665,18 +1670,21 @@ function buildTall(scene, R) {
     scene.add(g);
   }
 
-  bakeShore();
+  await bakeShore();
 
   // ---- 交通工具：帆船、渡輪、飛機、熱氣球；天上一朵朵立體的雲 ----
   const boats = sailboats(scene, R, seaClear, 8);
+  await breathe();
   const movers = [];
   const buses = viaducts(scene, R, movers, { stone, stoneD, rail, lampMat });
+  await breathe();
   const giants = seaGiants(scene, seaClear);
   movers.push(giants);
   // 渡輪：沿著島和島之間的水道繞一圈（航線上的點都要離岸、離橋 5 公尺以上）
   for (let f = 0; f < 3; f++) {
     let curve = null;
     for (let tr = 0; tr < 60 && !curve; tr++) {
+      await breathe();
       const pts = [], k = 0.5 + R() * 0.35, n = 9;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + R() * 0.3;
@@ -1710,10 +1718,11 @@ function buildTall(scene, R) {
   }
   // 外海的大船：郵輪、貨輪沿著群島外圍的外海航行。群島有些地方貼近外海邊緣繞不了一圈，
   // 所以取外海最長的一段空曠水域，船在兩頭之間來回開（到頭就掉頭）
-  const outerRun = (k0, clear, skip = null) => {
+  const outerRun = async (k0, clear, skip = null) => {
     const n = 90, rs = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
+      if (i % 8 === 0) await breathe();
       let r = k0;
       while (r > 0.62 && !seaClear(PARK.x + Math.cos(a) * PARK.rx * r, PARK.z + Math.sin(a) * PARK.rz * r, clear)) r -= 0.01;
       rs.push(r > 0.62 && !(skip && skip(i, n)) ? r : null);
@@ -1727,6 +1736,7 @@ function buildTall(scene, R) {
       if (j - i > best[1] - best[0]) best = [i, j];
     }
     for (let trim = 0; trim < 20 && best[1] - best[0] > 8; trim++) {
+      await breathe();
       const pts = [];
       for (let i = best[0] + trim; i <= best[1] - trim; i++) { const k = i % n, a = (k / n) * Math.PI * 2, r = rs[k]; pts.push(new THREE.Vector3(PARK.x + Math.cos(a) * PARK.rx * r, 0, PARK.z + Math.sin(a) * PARK.rz * r)); }
       const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
@@ -1746,10 +1756,10 @@ function buildTall(scene, R) {
       g.rotation.set(Math.sin(t * 0.7 + ph * 7) * bob * 0.3, Math.atan2(-tg.z, tg.x), 0);
     });
   };
-  const runA = outerRun(0.88, 14);
+  const runA = await outerRun(0.88, 14);
   // 貨輪走另一段（避開郵輪那段的角度），沒有的話就和郵輪同一段但內側一點
   const inA = (i, n) => runA && ((i - runA.i0 + n) % n) <= ((runA.i1 - runA.i0 + n) % n);
-  const runB = outerRun(0.86, 14, inA) || outerRun(0.8, 14);
+  const runB = await outerRun(0.86, 14, inA) || await outerRun(0.8, 14);
   {
     // 郵輪：白色長船身、深藍船底、三層甲板（一排排小窗）、紅色煙囪、船頭尖
     const g = new THREE.Group();
@@ -2634,11 +2644,12 @@ const ZONE_TOWN = {
   polar: [['glacier', 2, 4]],
   temperate: [['canyon', 1, 5], ['pine', 12, 2], ['maple', 9, 2]],
 };
-function buildTown(scene, R, blocked, blockers) {
+async function buildTown(scene, R, blocked, blockers) {
   const spin = [];
   const kinds = ['clock', 'shop', 'gazebo', 'cottage', 'windmill', 'kiosk', 'shop', 'cottage'];
   let n = 0;
-  const place = (I, kind, inset, sc = 1) => {
+  const place = async (I, kind, inset, sc = 1) => {
+    await breathe();
     for (let i = 0; i < 300; i++) {
       const x = I.x0 + R() * (I.x1 - I.x0), z = I.z0 + R() * (I.z1 - I.z0);
       if (!inPolygon(x, z, I.poly) || edgeDist(x, z, I.poly) < inset || (kind === 'lighthouse' && edgeDist(x, z, I.poly) > inset + 3)) continue;
@@ -2657,13 +2668,13 @@ function buildTown(scene, R, blocked, blockers) {
   };
   for (const I of ISL.islands) {
     if (I.flora && I.flora !== 'camp') continue; // 非洲動物島留給動物
-    if (I.flora === 'camp') { place(I, 'windmill', 2.5); continue; }
-    if (!I.zone) { place(I, I.id === 'hub' ? 'clock' : 'lighthouse', I.id === 'hub' ? 6 : 2.2); if (I.id === 'hub') { for (const sc of [1, 0.85, 0.75]) if (place(I, 'playground', 3, sc) && sc < 1) break; for (const k of ['shop', 'kiosk', 'gazebo']) place(I, k, 3); } continue; } // 入口島（和兒童區合併）有兩座兒童遊戲場
+    if (I.flora === 'camp') { await place(I, 'windmill', 2.5); continue; }
+    if (!I.zone) { await place(I, I.id === 'hub' ? 'clock' : 'lighthouse', I.id === 'hub' ? 6 : 2.2); if (I.id === 'hub') { for (const sc of [1, 0.85, 0.75]) if (await place(I, 'playground', 3, sc) && sc < 1) break; for (const k of ['shop', 'kiosk', 'gazebo']) await place(I, k, 3); } continue; } // 入口島（和兒童區合併）有兩座兒童遊戲場
     const zt = ZONE_TOWN[I.zone.id];
-    if (zt) { for (const [kind, num, inset, sc] of zt) for (let k = 0; k < num; k++) place(I, kind, inset, sc); place(I, 'lighthouse', 1.6); continue; }
+    if (zt) { for (const [kind, num, inset, sc] of zt) for (let k = 0; k < num; k++) await place(I, kind, inset, sc); await place(I, 'lighthouse', 1.6); continue; }
     const cnt = Math.max(1, Math.min(3, Math.round(I.rad / 28)));
-    for (let k = 0; k < cnt; k++) place(I, kinds[n++ % kinds.length], 3);
-    place(I, 'lighthouse', 1.6);
+    for (let k = 0; k < cnt; k++) await place(I, kinds[n++ % kinds.length], 3);
+    await place(I, 'lighthouse', 1.6);
   }
   return { update(t) { for (const h of spin) if (typeof h === 'function') h(t); else h.rotation.z = t * 0.8; for (const b of NIGHT.beams) if (b.visible) b.rotation.y = t * 0.6; } };
 }
@@ -2675,12 +2686,12 @@ function makeLabel(html, className) {
   return { obj: new CSS2DObject(wrap), el: wrap.firstElementChild };
 }
 
-export function buildWorld(scene, data, { onPick, onZone, onHover }) {
+export async function buildWorld(scene, data, { onPick, onZone, onHover }) {
   const R = rng(11);
   const L = data.layout;
   if (data.islands) setupIslands(data); else setupLevels(data);
-  if (!ISL?.float) scene.add(makeTerrain(data.zones)); // 浮空島底下沒有地面
-  const sea = ISL ? buildIslands(scene, R) : null;
+  if (!ISL?.float) scene.add(await makeTerrain(data.zones)); // 浮空島底下沒有地面
+  const sea = ISL ? await buildIslands(scene, R) : null;
   const first = scene.children.length; // 這之後加進來的東西，最後再依地面高度抬起來
 
   // 步道
@@ -2722,6 +2733,7 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
   };
   const lookouts = [];
   for (const p of L.paths) {
+    await breathe();
     const train = p.kind === 'train';
     const r = ribbon(p.points, p.width, train ? 0.09 : 0.1, !!p.closed);
     const br = ISL?.tall && p.bridge ? ISL.bridges.find((q) => q.a[0] === p.points[0][0] && q.a[1] === p.points[0][1]) : null;
@@ -2859,6 +2871,7 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
   const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false });
   const zoneById = new Map(data.zones.map((z) => [z.id, z]));
   for (const a of data.animals) {
+    await breathe();
     const e = a.enclosure;
     const theme = THEMES[e.theme];
     const outline = outlineOf(e, R);
@@ -3028,6 +3041,7 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
   const GRAYS = ['#f4f4f6', '#d2d4d9', '#b6b9c1', '#e6e6ea', '#a2a6b0', '#c6c8cf'];
   let gi = 0;
   for (const b0 of L.buildings || []) {
+    await breathe();
     const b = { ...b0 };
     // 入口閘門本來就橫跨步道，其他建築都要避開步道
     if (b.type === 'block') clearOfPaths(b, b.w / 2 + 2, b.d / 2 + 2);
@@ -3144,7 +3158,7 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
   }
 
   // 第三版：島上加幾棟小建築（鐘塔、燈塔、風車、商店…），種樹前先擺，樹才會避開
-  const town = ISL?.tall ? buildTown(scene, R, blocked, blockers) : null;
+  const town = ISL?.tall ? await buildTown(scene, R, blocked, blockers) : null;
 
   // 樹與灌木：展場之間種滿，外圍山丘密集
   // 島嶼版：樹只種在島上，沿著岸邊一圈（離岸 1.5～7 公尺），島中間空出來看動物
@@ -3190,6 +3204,7 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
     return c;
   };
   for (const zn of data.zones) {
+    await breathe();
     if (!zn.outline) continue;
     // 島嶼版：種在整座島上（離岸邊 1.2 公尺以內不種），密度只有一半，動物之間不會被植物隔開
     // 第二版的非洲區是很多座小島，每座島依島型（flora）種不同的植物
@@ -3275,7 +3290,9 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
   if (zoneBushes.length) scene.add(instanced(GEO.ico, zoneBushes));
   if (snow.length) scene.add(instanced(GEO.ico, snow, new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 1, emissive: '#d8e8f0', emissiveIntensity: 0.35 })));
   if (tufts.length) scene.add(instanced(GEO.cone, tufts));
+  await breathe();
   scene.add(forest(spots, R));
+  await breathe();
   const shrubs = [];
   for (let i = 0; i < 24000 && shrubs.length < (ISL ? 700 : 1800); i++) {
     const x = PARK.x + (R() * 2 - 1) * PARK.rx, z = PARK.z + (R() * 2 - 1) * PARK.rz;
@@ -3365,7 +3382,9 @@ export function buildWorld(scene, data, { onPick, onZone, onHover }) {
 
   // 地形起伏：上面建好的東西都還在 y=0 的平面上，最後依所在位置抬到地面高度
   // （巴士、路線虛線每一幀自己算高度；燈的位置已經含高度）
+  await breathe();
   for (const o of scene.children.slice(first)) {
+    await breathe();
     if (o.isLight || o === dashes || o === bus?.group) continue;
     if (o.userData.drape) { drape(o); continue; }
     const inst = o.isInstancedMesh ? [o] : o.isGroup && o.position.lengthSq() === 0 ? o.children.filter((c) => c.isInstancedMesh) : [];

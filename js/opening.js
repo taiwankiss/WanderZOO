@@ -52,17 +52,19 @@ const FRAMES = 6; // 和 ui.css 的 op-frame 一致
 })();
 
 // 主程式每完成一個載入階段就呼叫一次（0–100），next 是下一個階段的數字。
-// 蓋場景時主執行緒很忙、JS 停住、數字不會更新，所以：
-//   1. 每一段先讓線和數字等速滑到新的位置（差越多滑越久）、等它畫完，再繼續下一段
-//   2. 停在這一段的時候，線繼續往 next 慢慢爬（transform 動畫由瀏覽器另外畫，主執行緒忙也會動）
-// 這樣線不會停住再忽然跳一大段，數字也是一路滑上去
+// 蓋場景會分段讓出主執行緒（util.js 的 breathe），所以主程式不必停下來等這裡的動畫：
+//   1. 線和數字從目前的位置滑到新的位置（差越多滑越久）；還沒滑完就有新的進度，就從當下的位置接著滑
+//   2. 停在這一段的時候，線繼續往 next 慢慢爬
 const STEADY = [0.35, 0, 0.25, 1];
+let step = 0, count = null;
 export async function progress(p, next = p) {
-  const from = shown, dur = T(0.2 + (p - from) * 0.012);
+  const my = ++step, from = shown, dur = T(Math.min(0.7, 0.2 + (p - from) * 0.012));
+  count?.stop();
   await Promise.all([
     animate(seam, { scaleX: p / 100 }, { duration: dur, ease: STEADY }), // 從線目前的位置接著畫
-    animate(from, p, { duration: dur, ease: STEADY, onUpdate: (v) => { shown = v; pct.textContent = Math.round(v); } }),
+    count = animate(from, p, { duration: dur, ease: STEADY, onUpdate: (v) => { shown = v; pct.textContent = Math.round(v); } }),
   ]);
+  if (my !== step) return; // 已經有更新的進度接手
   shown = p;
   pct.textContent = p;
   if (next > p) animate(seam, { scaleX: (p + (next - p) * 0.85) / 100 }, { duration: T(2.4), ease: 'easeOut' });
@@ -73,6 +75,7 @@ export async function reveal(onOpen) {
   await progress(100);
   await new Promise((r) => setTimeout(r, reduce ? 0 : 200));
   onOpen?.();
+  el.classList.add('open'); // 布幕開始拉開就可以操作了
   animate(seam, { opacity: 0 }, { duration: T(0.3) }); // 布幕從這條線分開
   // 標題退場：每個字依序往上飄走、淡出（ZOO 最後走），小字和綠點一起淡掉
   animate(el.querySelectorAll('.op-l'), { y: [0, -36], rotate: [0, -6], opacity: [1, 0] }, { duration: T(0.55), delay: stagger(0.03), ease: [0.55, 0, 0.75, 0.2] });

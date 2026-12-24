@@ -6,7 +6,7 @@ import { spawnAnimals } from './animals.js';
 import { spawnVisitors } from './people.js';
 import { createUI } from './ui.js';
 import { makeIslands } from './islands.js';
-import { ease, pad, bakeStatic } from './util.js';
+import { ease, pad, bakeStaticSliced } from './util.js';
 import { startOcean } from './ocean.js';
 import { reveal, progress } from './opening.js';
 
@@ -32,14 +32,14 @@ if (cache?.key === cacheKey) {
   for (const I of data.islands) if (I.zone) I.zone = data.zones.find((z) => z.id === I.zone.id); // JSON 拆開了物件參照，接回同一個園區物件
 } else {
   data = JSON.parse(zooText);
-  await progress(12, 24);
+  progress(12, 24);
   makeIslands(data, { v3: true });
 }
 // 剛排好、還沒被其他程式加東西的那一份（只有 ?debug 才留，給 __zoo.islandsCache 存檔用）
 const snapshot = new URLSearchParams(location.search).has('debug') && cache?.key !== cacheKey ? JSON.stringify({ key: cacheKey, data }) : null;
 const islandsCache = () => snapshot;
 data.photos = photos;
-await progress(24, 58);
+progress(24, 58);
 const stage = document.getElementById('stage');
 
 // ---------- 場景 ----------
@@ -134,18 +134,18 @@ const ui = createUI(data, {
   tour: () => startTour(),
   zone: (id) => showZone(id),
 });
-const world = buildWorld(scene, data, {
+const world = await buildWorld(scene, data, {
   onPick: (id) => { stopTour(); select(id); },
   onZone: (id) => showZone(id),
   onHover: (id) => world.setHover(id),
 });
-await progress(58, 70);
-bakeStatic(scene); // 場景裡不會動的東西依材質合併，減少繪製次數
-await progress(70, 84);
-const animals = spawnAnimals(scene, data);
+progress(58, 70);
+await bakeStaticSliced(scene); // 場景裡不會動的東西依材質合併，減少繪製次數
+progress(70, 84);
+const animals = await spawnAnimals(scene, data);
 for (const [id, top] of animals.tops) world.setTagHeight(id, top + 1.2);
-const visitors = spawnVisitors(scene, world.paths);
-await progress(84, 96);
+const visitors = await spawnVisitors(scene, world.paths);
+progress(84, 96);
 
 function setSlot(id) {
   ui.setSlot(id);
@@ -349,7 +349,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') toOverview(); });
 // 卡片（手機在下方、電腦在左邊）和電腦版右側選單會蓋住畫面：用 setViewOffset 把 3D 畫面的中心
 // 移到沒被擋住的區域正中間；蓋住的寬度每幀量一次，平滑地移過去
 const cover = { l: 0, r: 0, b: 0 }, coverTo = { l: 0, r: 0, b: 0 };
-const cardEl = document.getElementById('card'), panelEl = document.getElementById('panel'), appEl = document.getElementById('app');
+const cardEl = document.getElementById('card'), panelEl = document.getElementById('panel'), appEl = document.getElementById('app'), brandEl = document.querySelector('.brand');
 function measureCover() {
   const w = stage.clientWidth, h = stage.clientHeight, mobile = ui.isMobile();
   coverTo.l = coverTo.r = coverTo.b = 0;
@@ -468,9 +468,9 @@ function declutter() {
     if (r.width) boxes.push({ el, r });
   }
   boxes.sort((a, b) => b.r.bottom - a.r.bottom);
-  // 卡片、右側選單：被它們蓋住一部分的名稱都藏起來（不要露出半截字）
+  // 卡片、右側選單、左上角站名：被它們蓋住一部分的名稱都藏起來（不要露出半截字、不要和站名疊在一起）
   const covers = [];
-  for (const el of [cardEl, panelEl]) {
+  for (const el of [cardEl, panelEl, brandEl]) {
     const r = el.getBoundingClientRect();
     if (r.width && !el.hidden && +getComputedStyle(el).opacity > 0.1) covers.push(r);
   }
@@ -565,10 +565,10 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-frame();
-// 開場：先把所有材質的著色器編譯好（不然轉進全景時第一次看到的東西才編譯，會卡一下），布幕拉開的那一刻鏡頭才開始轉
+// 開場：先在背景把所有材質的著色器編譯好再畫第一格（直接畫的話，主執行緒會停下來等編譯），布幕拉開的那一刻鏡頭才開始轉
 await renderer.compileAsync(scene, camera).catch(() => {});
-await progress(96, 100);
+frame();
+progress(96, 100);
 reveal(() => { if (intro) intro.go = true; });
 
 // 網址帶 #id 時直接打開那隻動物（不播進場動畫）

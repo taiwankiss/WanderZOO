@@ -50,7 +50,7 @@ ids.forEach((id) => {
   const st = { speed: 0, react: 0, restK: 0, sitK: a.spec.sitter ? 1 : 0, headDown: 0, heading: 0, phase: 0, pitch: 0, wait: 1, seed: 0 };
   for (const k of ['airK', 'alertK', 'brachK', 'filterK', 'hangK', 'howlK', 'lieK', 'rollK', 'scratchK', 'sprayK', 'stretchK', 'washK']) st[k] = 0;
   pose(a, st, 0);
-  a.root.rotation.y = -2.5; // 頭朝左前方，跟參考圖一樣
+  a.root.rotation.y = Number(new URLSearchParams(location.search).get('ry')) || -2.5; // 頭朝左前方，跟參考圖一樣（?ry=-1.9 看正面）
   scene.add(a.root);
   a.root.updateMatrixWorld(true);
   const g = new THREE.Box3().setFromObject(a.root);

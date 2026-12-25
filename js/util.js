@@ -157,8 +157,10 @@ export function skinRig(root, { self, exclude } = {}) {
       for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
       g.applyMatrix4(local.multiplyMatrices(inv, o.matrixWorld));
       const n = g.attributes.position.count, c = o.material.color, b = boneOf(self?.(o) ? o : o.parent);
+      const own = o.material.vertexColors ? o.geometry.attributes.color.array : null; // 小積木雕塑（sculpt.js）自己帶頂點色
       const col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; si[i * 4] = b; sw[i * 4] = 1; }
+      if (own) col.set(own);
+      for (let i = 0; i < n; i++) { if (!own) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; } si[i * 4] = b; sw[i * 4] = 1; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
       g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));

@@ -1,218 +1,217 @@
 import * as THREE from 'three';
 import { rng, mat, lerp, approach, angleDiff, bakeRig, skinRig, breathe } from './util.js';
 import { FLOOR, groundY } from './world.js';
+import { E, C, P, cells, poly, scaled, sculpt } from './sculpt.js';
+import { LOOK, TORSO, mix } from './looks.js';
 
 // 參數化的四足動物：每個物種只是一組比例與顏色
 const SPECIES = {
-  boar: { len: 1.2, h: 0.6, w: 0.5, leg: 0.36, legW: 0.1, color: '#4b3d33', head: 0.38, snout: 0.3, snoutColor: '#3f332b',
-    foot: '#211a16', ear: 'pointy', earSize: 0.13, tail: 'thin', tailLen: 0.3, tailW: 0.03, tailAngle: -0.5, tusks: true, mane: '#2e2520', speed: 1.1, wallow: true },
-  piglet: { len: 0.62, h: 0.34, w: 0.28, leg: 0.2, legW: 0.06, color: '#8a6a4a', head: 0.24, snout: 0.15, snoutColor: '#7a5c40',
-    foot: '#3a2c22', ear: 'pointy', earSize: 0.08, tail: 'thin', tailLen: 0.15, tailW: 0.02, tailAngle: -0.5, stripes: '#e2cda4', speed: 1.3 },
-  deer: { len: 1.05, h: 0.5, w: 0.36, leg: 0.72, legW: 0.06, color: '#a35f36', belly: '#ead8bf', foot: '#2a211c', neck: 0.5, head: 0.27, snout: 0.2,
-    ear: 'pointy', earSize: 0.16, antlers: true, tail: 'short', tailColor: '#f6f0e3', spots: { n: 14, color: '#f8f1e3', size: 0.05 }, speed: 1.3, bounder: true },
-  pangolin: { len: 0.9, h: 0.38, w: 0.4, leg: 0.15, legW: 0.08, color: '#7d5c3d', foot: '#4a3626', head: 0.19, snout: 0.22, ear: 'none',
-    tail: 'thick', tailLen: 0.78, tailW: 0.17, tailAngle: -1.75, scales: '#5f432c', speed: 0.5, ball: true, dig: true },
-  macaque: { len: 0.52, h: 0.36, w: 0.3, leg: 0.36, legW: 0.065, color: '#8f8169', belly: '#b0a38b', foot: '#7d6f58', head: 0.27, snout: 0.07,
-    ear: 'round', earSize: 0.06, face: '#e8a898', tail: 'thin', tailLen: 0.42, tailW: 0.03, tailAngle: -0.9, speed: 1.2, sitter: true, climber: true },
-  serow: { len: 0.95, h: 0.56, w: 0.4, leg: 0.55, legW: 0.085, color: '#3d342e', belly: '#57493e', foot: '#191513', neck: 0.25, head: 0.3, snout: 0.2,
-    snoutColor: '#2f2823', ear: 'pointy', earSize: 0.17, horns: true, throat: '#d8c9a8', mane: '#2a231f', tail: 'short', speed: 1.1, climber: true },
-  otter: { len: 0.85, h: 0.27, w: 0.27, leg: 0.12, legW: 0.065, color: '#5a4535', belly: '#c2ad90', foot: '#3e2f25', head: 0.22, snout: 0.08,
-    ear: 'round', earSize: 0.04, tail: 'thick', tailLen: 0.55, tailW: 0.12, tailAngle: -1.45, speed: 1.0, swim: 0.85 },
-  bear: { len: 1.3, h: 0.8, w: 0.72, leg: 0.46, legW: 0.17, color: '#1e1c1c', foot: '#141212', head: 0.46, snout: 0.2, snoutColor: '#8a6e55',
-    ear: 'round', earSize: 0.12, tail: 'short', chestV: '#efe6cf', speed: 0.9, swim: 0.55 },
+  boar: { len: 1.2, h: 0.6, w: 0.5, leg: 0.36, legW: 0.1, color: '#4b3d33', head: 0.38,
+    foot: '#211a16', tail: 'thin', tailLen: 0.3, tailAngle: -0.5, speed: 1.1, wallow: true },
+  piglet: { len: 0.62, h: 0.34, w: 0.28, leg: 0.2, legW: 0.06, color: '#8a6a4a', head: 0.24,
+    foot: '#3a2c22', tail: 'thin', tailLen: 0.15, tailAngle: -0.5, speed: 1.3 },
+  deer: { len: 1.05, h: 0.5, w: 0.36, leg: 0.72, legW: 0.06, color: '#a35f36', foot: '#2a211c', neck: 0.5, head: 0.27,
+    tail: 'short', tailColor: '#f6f0e3', speed: 1.3, bounder: true },
+  pangolin: { len: 0.9, h: 0.38, w: 0.4, leg: 0.15, legW: 0.08, color: '#7d5c3d', foot: '#4a3626', head: 0.19,
+    tail: 'thick', tailLen: 0.78, tailAngle: -1.75, speed: 0.5, ball: true, dig: true },
+  macaque: { len: 0.52, h: 0.36, w: 0.3, leg: 0.36, legW: 0.065, color: '#8f8169', foot: '#7d6f58', head: 0.27,
+    tail: 'thin', tailLen: 0.42, tailAngle: -0.9, speed: 1.2, sitter: true, climber: true },
+  serow: { len: 0.95, h: 0.56, w: 0.4, leg: 0.55, legW: 0.085, color: '#3d342e', foot: '#191513', neck: 0.25, head: 0.3,
+    tail: 'short', speed: 1.1, climber: true },
+  otter: { len: 0.85, h: 0.27, w: 0.27, leg: 0.12, legW: 0.065, color: '#5a4535', foot: '#3e2f25', head: 0.22,
+    tail: 'thick', tailLen: 0.55, tailAngle: -1.45, speed: 1.0, swim: 0.85 },
+  bear: { len: 1.3, h: 0.8, w: 0.72, leg: 0.46, legW: 0.17, color: '#1e1c1c', foot: '#141212', head: 0.46,
+    tail: 'short', speed: 0.9, swim: 0.55 },
   // 大貓熊（新光特展館旁的戶外展場）：白身體、黑色四肢和肩帶、黑耳朵、黑眼圈
-  panda: { len: 1.2, h: 0.78, w: 0.72, leg: 0.42, legW: 0.17, color: '#f4f2ec', legColor: '#1e1c1c', foot: '#141212', head: 0.48, snout: 0.16,
-    snoutColor: '#f4f2ec', mask: '#1e1c1c', ear: 'round', earSize: 0.13, earColor: '#1e1c1c', saddle: '#1e1c1c', tail: 'short', tailColor: '#f4f2ec', speed: 0.6, sitter: true },
-  leopardcat: { len: 0.56, h: 0.28, w: 0.22, leg: 0.28, legW: 0.05, color: '#b48d5c', belly: '#ecdfc6', foot: '#a07a4c', head: 0.21, snout: 0.06,
-    ear: 'pointy', earSize: 0.09, tail: 'thin', tailLen: 0.42, tailW: 0.035, tailAngle: -1.25, spots: { n: 20, color: '#3a2a1d', size: 0.03 },
-    foreheadStripes: '#f4ecdc', speed: 1.0, arboreal: true },
-  clouded: { len: 0.95, h: 0.42, w: 0.33, leg: 0.38, legW: 0.08, color: '#b8a07a', belly: '#e3d6bb', foot: '#a08a66', head: 0.27, snout: 0.08,
-    ear: 'round', earSize: 0.07, tail: 'thin', tailLen: 0.85, tailW: 0.06, tailAngle: -1.35, spots: { n: 9, color: '#5a4733', size: 0.11 }, speed: 1.0, arboreal: true },
+  panda: { len: 1.2, h: 0.78, w: 0.72, leg: 0.42, legW: 0.17, color: '#f4f2ec', legColor: '#1e1c1c', foot: '#141212', head: 0.48,
+    tail: 'short', tailColor: '#f4f2ec', speed: 0.6, sitter: true },
+  leopardcat: { len: 0.56, h: 0.28, w: 0.22, leg: 0.28, legW: 0.05, color: '#b48d5c', foot: '#a07a4c', head: 0.21,
+    tail: 'thin', tailLen: 0.42, tailAngle: -1.25,
+    speed: 1.0, arboreal: true },
+  clouded: { len: 0.95, h: 0.42, w: 0.33, leg: 0.38, legW: 0.08, color: '#b8a07a', foot: '#a08a66', head: 0.27,
+    tail: 'thin', tailLen: 0.85, tailAngle: -1.35, speed: 1.0, arboreal: true },
   // 兒童動物區
-  pony: { len: 1.1, h: 0.6, w: 0.42, leg: 0.6, legW: 0.085, color: '#8a5534', foot: '#2b211b', neck: 0.5, neckTilt: 0.4, head: 0.3, snout: 0.28,
-    snoutColor: '#6f4228', ear: 'pointy', earSize: 0.12, mane: '#2d211a', neckMane: '#2d211a', tail: 'thin', tailLen: 0.62, tailW: 0.07,
+  pony: { len: 1.1, h: 0.6, w: 0.42, leg: 0.6, legW: 0.085, color: '#8a5534', foot: '#2b211b', neck: 0.5, neckTilt: 0.4, head: 0.3,
+    tail: 'thin', tailLen: 0.62,
     tailAngle: -0.3, tailColor: '#2d211a', speed: 1.3, jumper: true },
   alpaca: { len: 0.95, h: 0.62, w: 0.5, leg: 0.6, legW: 0.075, color: '#e6d6ba', foot: '#5b4a3a', neck: 0.72, neckTilt: 0.12, head: 0.25,
-    snout: 0.12, snoutColor: '#d9c6a6', ear: 'pointy', earSize: 0.13, fluff: '#f1e6d0', tail: 'short', speed: 1.0, roller: true },
-  donkey: { len: 1.0, h: 0.58, w: 0.42, leg: 0.55, legW: 0.08, color: '#8f8983', belly: '#e9e4da', foot: '#2b2622', neck: 0.45, head: 0.3,
-    snout: 0.26, snoutColor: '#ece6db', ear: 'pointy', earSize: 0.22, neckMane: '#3e3833', tail: 'thin', tailLen: 0.5, tailW: 0.05,
+    tail: 'short', speed: 1.0, roller: true },
+  donkey: { len: 1.0, h: 0.58, w: 0.42, leg: 0.55, legW: 0.08, color: '#8f8983', foot: '#2b2622', neck: 0.45, head: 0.3,
+    tail: 'thin', tailLen: 0.5,
     tailAngle: -0.25, tailColor: '#3e3833', speed: 1.1, scratcher: true },
-  wildass: { len: 1.0, h: 0.56, w: 0.4, leg: 0.6, legW: 0.075, color: '#bdb7ad', belly: '#eeebe4', foot: '#2b2622', neck: 0.45, head: 0.29,
-    snout: 0.25, snoutColor: '#efebe3', ear: 'pointy', earSize: 0.22, neckMane: '#3a3430', legColor: '#d9d4cb', legBands: { n: 5, color: '#2b2622' },
-    tail: 'thin', tailLen: 0.5, tailW: 0.05, tailAngle: -0.25, tailColor: '#3a3430', speed: 1.2 },
-  pig: { len: 0.9, h: 0.5, w: 0.44, leg: 0.24, legW: 0.085, color: '#2b2624', foot: '#151211', head: 0.34, snout: 0.2, snoutColor: '#3d3532',
-    ear: 'pointy', earSize: 0.11, mane: '#1d1918', tail: 'thin', tailLen: 0.2, tailW: 0.025, tailAngle: -0.6, speed: 0.9, wallow: true },
-  raccoon: { len: 0.66, h: 0.38, w: 0.36, leg: 0.22, legW: 0.07, color: '#8d8780', belly: '#bcb5ab', foot: '#3a3532', head: 0.3, snout: 0.1,
-    snoutColor: '#efeae2', face: '#e9e3d9', mask: '#26211e', ear: 'round', earSize: 0.07, tail: 'thick', tailLen: 0.5, tailW: 0.09,
-    tailAngle: -1.7, tailRings: '#3a3532', speed: 1.0, swim: 0.35, washer: true },
-  coati: { len: 0.72, h: 0.32, w: 0.28, leg: 0.24, legW: 0.06, color: '#8a5a34', belly: '#cfa877', foot: '#3a2a20', head: 0.24, snout: 0.3,
-    snoutColor: '#3a2a20', ear: 'round', earSize: 0.05, tail: 'thin', tailLen: 0.75, tailW: 0.05, tailAngle: -2.6, tailRings: '#4a3220', speed: 1.1, arboreal: true },
-  meerkat: { len: 0.4, h: 0.25, w: 0.22, leg: 0.14, legW: 0.05, color: '#c8a679', belly: '#e3d0a9', foot: '#6b5238', head: 0.2, snout: 0.08,
-    snoutColor: '#a88a62', mask: '#3a2c22', ear: 'round', earSize: 0.035, tail: 'thin', tailLen: 0.38, tailW: 0.035, tailAngle: -1.0,
+  wildass: { len: 1.0, h: 0.56, w: 0.4, leg: 0.6, legW: 0.075, color: '#bdb7ad', foot: '#2b2622', neck: 0.45, head: 0.29,
+    legColor: '#d9d4cb',
+    tail: 'thin', tailLen: 0.5, tailAngle: -0.25, tailColor: '#3a3430', speed: 1.2 },
+  pig: { len: 0.9, h: 0.5, w: 0.44, leg: 0.24, legW: 0.085, color: '#2b2624', foot: '#151211', head: 0.34,
+    tail: 'thin', tailLen: 0.2, tailAngle: -0.6, speed: 0.9, wallow: true },
+  raccoon: { len: 0.66, h: 0.38, w: 0.36, leg: 0.22, legW: 0.07, color: '#8d8780', foot: '#3a3532', head: 0.3,
+    tail: 'thick', tailLen: 0.5,
+    tailAngle: -1.7, speed: 1.0, swim: 0.35, washer: true },
+  coati: { len: 0.72, h: 0.32, w: 0.28, leg: 0.24, legW: 0.06, color: '#8a5a34', foot: '#3a2a20', head: 0.24,
+    tail: 'thin', tailLen: 0.75, tailAngle: -2.6, speed: 1.1, arboreal: true },
+  meerkat: { len: 0.4, h: 0.25, w: 0.22, leg: 0.14, legW: 0.05, color: '#c8a679', foot: '#6b5238', head: 0.2,
+    tail: 'thin', tailLen: 0.38, tailAngle: -1.0,
     sitter: true, upright: true, speed: 1.4, burrow: true },
-  gibbon: { len: 0.44, h: 0.36, w: 0.3, leg: 0.5, legW: 0.06, color: '#3b2f27', foot: '#f2ede2', head: 0.26, snout: 0.05, ear: 'round',
-    earSize: 0.04, face: '#2a221d', faceRing: '#efe8da', sitter: true, upright: true, hanger: true, speed: 1.1 },
+  gibbon: { len: 0.44, h: 0.36, w: 0.3, leg: 0.5, legW: 0.06, color: '#3b2f27', foot: '#f2ede2', head: 0.26,
+    sitter: true, upright: true, hanger: true, speed: 1.1 },
   // 熱帶雨林區
   // 大長臂猿：全身黑、比白手長臂猿大、手臂更長，喉嚨有會鼓起來的灰色喉囊
-  siamang: { len: 0.5, h: 0.42, w: 0.36, leg: 0.52, legW: 0.07, armLen: 1.3, color: '#151312', foot: '#151312', head: 0.28, snout: 0.05,
-    snoutColor: '#201c1a', ear: 'round', earSize: 0.04, face: '#1d1a19', sac: '#8a7c76', sitter: true, upright: true, hanger: true,
+  siamang: { len: 0.5, h: 0.42, w: 0.36, leg: 0.52, legW: 0.07, armLen: 1.3, color: '#151312', foot: '#151312', head: 0.28,
+    sac: '#8a7c76', sitter: true, upright: true, hanger: true,
     howl: true, speed: 1.0 },
-  elephant: { len: 1.5, h: 1.0, w: 0.95, leg: 0.9, legW: 0.2, color: '#8d8a86', foot: '#6f6c68', head: 0.62, snout: 0.12, ear: 'fan',
-    earSize: 0.42, trunk: true, tusks: true, tuskLen: 0.35, tail: 'thin', tailLen: 0.5, tailW: 0.04, tailAngle: -0.3, speed: 0.8, swim: 0.28, sprayer: true },
-  tiger: { len: 1.25, h: 0.5, w: 0.42, leg: 0.45, legW: 0.1, color: '#d9822b', belly: '#f4ead8', foot: '#e9d8bc', head: 0.34, snout: 0.1,
-    snoutColor: '#f1e4cc', ear: 'round', earSize: 0.08, tail: 'thin', tailLen: 0.9, tailW: 0.07, tailAngle: -1.2, tailRings: '#2a1d14',
-    bands: { n: 10, color: '#2a1d14' }, speed: 1.0, climber: true, swim: 0.55 },
-  tapir: { len: 1.25, h: 0.62, w: 0.5, leg: 0.42, legW: 0.11, color: '#2b2826', saddle: '#ece7dc', head: 0.36, snout: 0.32, ear: 'round',
-    earSize: 0.09, tail: 'short', speed: 0.8, swim: 0.6, wallow: true },
-  anteater: { len: 1.2, h: 0.55, w: 0.38, leg: 0.4, legW: 0.09, color: '#5a4e42', foot: '#d9ccb6', head: 0.2, snout: 0.75, snoutThin: 0.45,
-    ear: 'round', earSize: 0.05, sash: '#1d1915', sashEdge: '#efe7d5', tail: 'thick', tailLen: 0.95, tailW: 0.2, tailAngle: -1.4,
+  elephant: { len: 1.5, h: 1.0, w: 0.95, leg: 0.9, legW: 0.2, color: '#8d8a86', foot: '#6f6c68', head: 0.62,
+    trunk: true, tail: 'thin', tailLen: 0.5, tailAngle: -0.3, speed: 0.8, swim: 0.28, sprayer: true },
+  tiger: { len: 1.25, h: 0.5, w: 0.42, leg: 0.45, legW: 0.1, color: '#d9822b', foot: '#e9d8bc', head: 0.34,
+    tail: 'thin', tailLen: 0.9, tailAngle: -1.2,
+    bands: { color: '#2a1d14' }, speed: 1.0, climber: true, swim: 0.55 },
+  tapir: { len: 1.25, h: 0.62, w: 0.5, leg: 0.42, legW: 0.11, color: '#2b2826', head: 0.36,
+    tail: 'short', speed: 0.8, swim: 0.6, wallow: true },
+  anteater: { len: 1.2, h: 0.55, w: 0.38, leg: 0.4, legW: 0.09, color: '#5a4e42', foot: '#d9ccb6', head: 0.2,
+    tail: 'thick', tailLen: 0.95, tailAngle: -1.4,
     tailColor: '#3f362e', speed: 0.8, dig: true },
   // 水豚（參考使用者給的 low-poly 圖）：方正的橘棕色身體、大方頭、深棕色鈍鼻頭、小深色耳朵、小腿和腳是深棕色
-  capybara: { len: 1.0, h: 0.6, w: 0.52, leg: 0.32, legW: 0.1, color: '#b8763f', sock: '#4a3226', foot: '#5e4334', head: 0.46, snout: 0.26,
-    snoutColor: '#5a3e30', ear: 'round', earSize: 0.075, earColor: '#5e4334', headUp: 0.12, speed: 0.7, swim: 0.75 },
-  orangutan: { len: 0.55, h: 0.5, w: 0.45, leg: 0.38, legW: 0.1, armLen: 1.6, color: '#b4561f', foot: '#4a2c1c', head: 0.32, snout: 0.06,
-    snoutColor: '#5a3a2a', face: '#5a3a2a', cheekPads: '#4b3122', ear: 'none', sitter: true, upright: true, hanger: true, speed: 0.8 },
+  capybara: { len: 1.0, h: 0.6, w: 0.52, leg: 0.32, legW: 0.1, color: '#b8763f', sock: '#4a3226', foot: '#5e4334', head: 0.46,
+    headUp: 0.12, speed: 0.7, swim: 0.75 },
+  orangutan: { len: 0.55, h: 0.5, w: 0.45, leg: 0.38, legW: 0.1, armLen: 1.6, color: '#b4561f', foot: '#4a2c1c', head: 0.32,
+    sitter: true, upright: true, hanger: true, speed: 0.8 },
   squirrelmonkey: { len: 0.42, h: 0.26, w: 0.22, leg: 0.28, legW: 0.05, color: '#8f8f74', legColor: '#e0b048', foot: '#e0b048', head: 0.24,
-    snout: 0.05, snoutColor: '#1f1a17', face: '#f2ece0', cap: '#2a2420', ear: 'round', earSize: 0.05, tail: 'thin', tailLen: 0.75, tailW: 0.03,
+    tail: 'thin', tailLen: 0.75,
     tailAngle: -1.9, sitter: true, arboreal: true, speed: 1.3 },
-  howler: { len: 0.5, h: 0.34, w: 0.3, leg: 0.38, legW: 0.065, color: '#1e1b1a', head: 0.27, snout: 0.1, throat: '#2e2826', ear: 'round',
-    earSize: 0.04, tail: 'thin', tailLen: 0.7, tailW: 0.04, tailAngle: -2.2, sitter: true, arboreal: true, howl: true, speed: 0.9 },
+  howler: { len: 0.5, h: 0.34, w: 0.3, leg: 0.38, legW: 0.065, color: '#1e1b1a', head: 0.27,
+    tail: 'thin', tailLen: 0.7, tailAngle: -2.2, sitter: true, arboreal: true, howl: true, speed: 0.9 },
   // 無尾熊動物區
   // 無尾熊：灰色圓胖身體、大圓耳（earRim 是耳朵外圈的白毛）、黑色大鼻子、沒有尾巴；
   // treeDen：休息的地方在樹枝上，白天大多抱在樹上睡覺
-  koala: { len: 0.5, h: 0.44, w: 0.4, leg: 0.22, legW: 0.075, color: '#9b9a98', belly: '#ece8e0', foot: '#55524f', head: 0.38, snout: 0.09,
-    snoutColor: '#1c1b1d', ear: 'round', earSize: 0.13, earColor: '#c9c6c1', earRim: '#f4f2ed', throat: '#ece8e0', headUp: 0.08,
+  koala: { len: 0.5, h: 0.44, w: 0.4, leg: 0.22, legW: 0.075, color: '#9b9a98', foot: '#55524f', head: 0.38,
+    headUp: 0.08,
     sitter: true, arboreal: true, treeDen: true, speed: 0.5 },
   // 非洲動物區
-  africanelephant: { len: 1.55, h: 1.05, w: 0.95, leg: 0.95, legW: 0.2, color: '#8a8580', foot: '#6f6a66', head: 0.62, snout: 0.12, ear: 'fan',
-    earSize: 0.6, trunk: true, tusks: true, tuskLen: 0.45, tail: 'thin', tailLen: 0.5, tailW: 0.04, tailAngle: -0.3, speed: 0.8, swim: 0.28, sprayer: true },
-  rhino: { len: 1.45, h: 0.8, w: 0.75, leg: 0.4, legW: 0.17, color: '#9a958c', foot: '#7d7870', head: 0.48, snout: 0.26, snoutColor: '#8f8a82',
-    ear: 'pointy', earSize: 0.1, noseHorn: '#d8d0bf', tail: 'short', speed: 0.7, wallow: true },
-  bongo: { len: 1.05, h: 0.52, w: 0.38, leg: 0.62, legW: 0.07, color: '#a8471f', foot: '#2a1d16', neck: 0.35, neckTilt: 0.5, head: 0.27, snout: 0.2,
-    snoutColor: '#3a2a20', ear: 'pointy', earSize: 0.17, bands: { n: 11, color: '#f4efe2' }, longHorns: { len: 0.55, color: '#3a2e24', twist: true, back: 0.7 },
-    tail: 'thin', tailLen: 0.3, tailW: 0.03, tailAngle: -0.4, speed: 1.0 },
-  giraffe: { len: 1.0, h: 0.6, w: 0.42, leg: 1.25, legW: 0.08, color: '#e7b462', foot: '#5a4030', neck: 1.5, neckTilt: 0.25, head: 0.26, snout: 0.22,
-    snoutColor: '#d9a352', ear: 'pointy', earSize: 0.1, horns: true, hornColor: '#6a4a30', spots: { n: 18, color: '#8a4e22', size: 0.14 },
-    neckMane: '#8a4e22', tail: 'thin', tailLen: 0.5, tailW: 0.03, tailAngle: -0.3, speed: 0.9 },
-  lion: { len: 1.15, h: 0.5, w: 0.42, leg: 0.45, legW: 0.1, color: '#c99b5a', belly: '#e6cfa4', foot: '#c4955a', head: 0.36, snout: 0.14,
-    snoutColor: '#e2c79a', ear: 'round', earSize: 0.07, ruff: '#7a4a22', tail: 'thin', tailLen: 0.8, tailW: 0.05, tailAngle: -1.2, speed: 0.9, climber: true },
-  hippo: { len: 1.5, h: 0.75, w: 0.85, leg: 0.28, legW: 0.16, color: '#7d6b6e', belly: '#c99a92', head: 0.55, snout: 0.35, snoutColor: '#8f7a7c',
-    ear: 'round', earSize: 0.05, tail: 'short', speed: 0.6, swim: 0.75 },
-  eland: { len: 1.25, h: 0.62, w: 0.45, leg: 0.7, legW: 0.08, color: '#b8936a', foot: '#3a2e24', neck: 0.4, neckTilt: 0.5, head: 0.3, snout: 0.24,
-    snoutColor: '#8a6a4a', ear: 'pointy', earSize: 0.15, longHorns: { len: 0.5, color: '#2e2620', twist: true, back: 0.35, spread: 0.05 },
-    bands: { n: 7, color: '#efe6d4' }, throat: '#8a6a4a', tail: 'thin', tailLen: 0.45, tailW: 0.03, tailAngle: -0.3, speed: 0.9 },
-  zebra: { len: 1.05, h: 0.6, w: 0.4, leg: 0.6, legW: 0.08, color: '#f2efe8', foot: '#1b1918', neck: 0.5, neckTilt: 0.4, head: 0.3, snout: 0.28,
-    snoutColor: '#2a2624', ear: 'pointy', earSize: 0.13, neckMane: '#1b1918', bands: { n: 12, color: '#1b1918' }, tail: 'thin', tailLen: 0.55,
-    tailW: 0.05, tailAngle: -0.3, tailColor: '#1b1918', speed: 1.2, bounder: true },
-  baboon: { len: 0.6, h: 0.4, w: 0.34, leg: 0.38, legW: 0.07, color: '#8a7d5e', foot: '#4a3f3a', head: 0.27, snout: 0.22, snoutColor: '#4a3f3a',
-    face: '#5a4e48', ear: 'round', earSize: 0.04, tail: 'thin', tailLen: 0.5, tailW: 0.04, tailAngle: -0.9, sitter: true, climber: true, speed: 1.1 },
-  chimp: { len: 0.5, h: 0.45, w: 0.4, leg: 0.42, legW: 0.09, armLen: 1.25, color: '#1f1b19', foot: '#2a2420', head: 0.3, snout: 0.08,
-    snoutColor: '#c09a80', face: '#c9a48a', ear: 'round', earSize: 0.07, earColor: '#c9a48a', sitter: true, upright: true, climber: true, speed: 1.0 },
-  gorilla: { len: 0.6, h: 0.62, w: 0.6, leg: 0.42, legW: 0.13, armLen: 1.35, color: '#1c1a1a', saddle: '#8a8a88', foot: '#151313', head: 0.36,
-    snout: 0.08, snoutColor: '#2a2626', face: '#2a2626', ear: 'none', sitter: true, upright: true, speed: 0.7 },
-  lemur: { len: 0.42, h: 0.26, w: 0.22, leg: 0.28, legW: 0.05, color: '#9a948c', belly: '#ece8e0', foot: '#2a2624', head: 0.22, snout: 0.12,
-    snoutColor: '#1b1918', face: '#efeae2', mask: '#1b1918', ear: 'pointy', earSize: 0.06, tail: 'thin', tailLen: 0.9, tailW: 0.05,
-    tailAngle: -2.5, tailColor: '#efeae2', tailRings: '#1b1918', sitter: true, arboreal: true, speed: 1.2 },
+  africanelephant: { len: 1.55, h: 1.05, w: 0.95, leg: 0.95, legW: 0.2, color: '#8a8580', foot: '#6f6a66', head: 0.62,
+    trunk: true, tail: 'thin', tailLen: 0.5, tailAngle: -0.3, speed: 0.8, swim: 0.28, sprayer: true },
+  rhino: { len: 1.45, h: 0.8, w: 0.75, leg: 0.4, legW: 0.17, color: '#9a958c', foot: '#7d7870', head: 0.48,
+    tail: 'short', speed: 0.7, wallow: true },
+  bongo: { len: 1.05, h: 0.52, w: 0.38, leg: 0.62, legW: 0.07, color: '#a8471f', foot: '#2a1d16', neck: 0.35, neckTilt: 0.5, head: 0.27,
+    tail: 'thin', tailLen: 0.3, tailAngle: -0.4, speed: 1.0 },
+  giraffe: { len: 1.0, h: 0.6, w: 0.42, leg: 1.25, legW: 0.08, color: '#e7b462', foot: '#5a4030', neck: 1.5, neckTilt: 0.25, head: 0.26,
+    tail: 'thin', tailLen: 0.5, tailAngle: -0.3, speed: 0.9 },
+  lion: { len: 1.15, h: 0.5, w: 0.42, leg: 0.45, legW: 0.1, color: '#c99b5a', foot: '#c4955a', head: 0.36,
+    tail: 'thin', tailLen: 0.8, tailAngle: -1.2, speed: 0.9, climber: true },
+  hippo: { len: 1.5, h: 0.75, w: 0.85, leg: 0.28, legW: 0.16, color: '#7d6b6e', head: 0.55,
+    tail: 'short', speed: 0.6, swim: 0.75 },
+  eland: { len: 1.25, h: 0.62, w: 0.45, leg: 0.7, legW: 0.08, color: '#b8936a', foot: '#3a2e24', neck: 0.4, neckTilt: 0.5, head: 0.3,
+    bands: { color: '#efe6d4' }, tail: 'thin', tailLen: 0.45, tailAngle: -0.3, speed: 0.9 },
+  zebra: { len: 1.05, h: 0.6, w: 0.4, leg: 0.6, legW: 0.08, color: '#f2efe8', foot: '#1b1918', neck: 0.5, neckTilt: 0.4, head: 0.3,
+    tail: 'thin', tailLen: 0.55,
+    tailAngle: -0.3, tailColor: '#1b1918', speed: 1.2, bounder: true },
+  baboon: { len: 0.6, h: 0.4, w: 0.34, leg: 0.38, legW: 0.07, color: '#8a7d5e', foot: '#4a3f3a', head: 0.27,
+    tail: 'thin', tailLen: 0.5, tailAngle: -0.9, sitter: true, climber: true, speed: 1.1 },
+  chimp: { len: 0.5, h: 0.45, w: 0.4, leg: 0.42, legW: 0.09, armLen: 1.25, color: '#1f1b19', foot: '#2a2420', head: 0.3,
+    sitter: true, upright: true, climber: true, speed: 1.0 },
+  gorilla: { len: 0.6, h: 0.62, w: 0.6, leg: 0.42, legW: 0.13, armLen: 1.35, color: '#1c1a1a', foot: '#151313', head: 0.36,
+    sitter: true, upright: true, speed: 0.7 },
+  lemur: { len: 0.42, h: 0.26, w: 0.22, leg: 0.28, legW: 0.05, color: '#9a948c', foot: '#2a2624', head: 0.22,
+    tail: 'thin', tailLen: 0.9,
+    tailAngle: -2.5, tailColor: '#efeae2', sitter: true, arboreal: true, speed: 1.2 },
   // 沙漠動物區
-  camel: { len: 1.2, h: 0.6, w: 0.48, leg: 0.85, legW: 0.09, color: '#b88a55', foot: '#8a6a45', neck: 0.7, neckTilt: 0.9, head: 0.3, snout: 0.25,
-    snoutColor: '#a87a48', ear: 'round', earSize: 0.05, humps: 2, tail: 'thin', tailLen: 0.35, tailW: 0.03, tailAngle: -0.3, speed: 0.8, roller: true },
-  addax: { len: 1.0, h: 0.5, w: 0.38, leg: 0.6, legW: 0.07, color: '#e9e0cc', headColor: '#d8ccb2', face: '#8a6a4a', foot: '#c9bca2', neck: 0.3,
-    neckTilt: 0.5, head: 0.27, snout: 0.22, ear: 'pointy', earSize: 0.12, longHorns: { len: 0.75, color: '#c9b89a', twist: true, back: 0.55, spread: 0.25 },
-    tail: 'thin', tailLen: 0.3, tailW: 0.03, tailAngle: -0.4, speed: 0.9 },
+  camel: { len: 1.2, h: 0.6, w: 0.48, leg: 0.85, legW: 0.09, color: '#b88a55', foot: '#8a6a45', neck: 0.7, neckTilt: 0.9, head: 0.3,
+    tail: 'thin', tailLen: 0.35, tailAngle: -0.3, speed: 0.8, roller: true },
+  addax: { len: 1.0, h: 0.5, w: 0.38, leg: 0.6, legW: 0.07, color: '#e9e0cc', foot: '#c9bca2', neck: 0.3,
+    neckTilt: 0.5, head: 0.27,
+    tail: 'thin', tailLen: 0.3, tailAngle: -0.4, speed: 0.9 },
   // 澳洲動物區
-  emu: { bird: true, len: 0.85, h: 0.68, w: 0.62, leg: 1.0, legW: 0.07, color: '#6a5848', neckColor: '#7a8a9a', headColor: '#2a2420', neckLen: 0.8,
-    neckBend: 0.2, neckW: 0.14, head: 0.16, beak: 'short', beakColor: '#2a2420', wing: '#4a3c30', wingTip: '#3a2e24', legColor: '#5a5450',
+  emu: { bird: true, len: 0.85, h: 0.68, w: 0.62, leg: 1.0, legW: 0.07, color: '#6a5848', neckColor: '#7a8a9a', neckLen: 0.8,
+    neckBend: 0.2, head: 0.16, legColor: '#5a5450',
     foot: '#4a4440', tail: 'short', tailColor: '#4a3c30', speed: 1.1, bounder: true },
   // 溫帶動物區
-  asianbear: { len: 1.3, h: 0.8, w: 0.72, leg: 0.46, legW: 0.17, color: '#1a1818', foot: '#121010', head: 0.46, snout: 0.2, snoutColor: '#9a7e65',
-    ear: 'round', earSize: 0.14, tail: 'short', chestV: '#f2ead6', speed: 0.9, swim: 0.55, climber: true },
-  redpanda: { len: 0.6, h: 0.3, w: 0.3, leg: 0.22, legW: 0.06, color: '#b5482a', belly: '#2a1d18', legColor: '#2a1d18', headColor: '#c4572f',
-    face: '#f2ebe2', head: 0.24, snout: 0.08, snoutColor: '#f2ebe2', ear: 'pointy', earSize: 0.08, earColor: '#f2ebe2', tail: 'thick', tailLen: 0.6,
-    tailW: 0.1, tailAngle: -1.7, tailRings: '#7a2e18', arboreal: true, speed: 0.9 },
-  cougar: { len: 1.1, h: 0.45, w: 0.36, leg: 0.42, legW: 0.08, color: '#b88a5a', belly: '#ece0cc', foot: '#a87a4a', head: 0.3, snout: 0.1,
-    snoutColor: '#ece0cc', ear: 'round', earSize: 0.06, tail: 'thin', tailLen: 0.85, tailW: 0.06, tailAngle: -1.3, speed: 1.0, climber: true },
-  przewalski: { len: 1.05, h: 0.58, w: 0.44, leg: 0.52, legW: 0.085, color: '#c69a5e', belly: '#eadbb8', sock: '#3a2e24', foot: '#2a221c', neck: 0.45,
-    neckTilt: 0.45, head: 0.32, snout: 0.26, snoutColor: '#efe2c6', ear: 'pointy', earSize: 0.11, neckMane: '#3a2e24', tail: 'thin', tailLen: 0.6,
-    tailW: 0.06, tailAngle: -0.3, tailColor: '#3a2e24', speed: 1.2, roller: true },
+  asianbear: { len: 1.3, h: 0.8, w: 0.72, leg: 0.46, legW: 0.17, color: '#1a1818', foot: '#121010', head: 0.46,
+    tail: 'short', speed: 0.9, swim: 0.55, climber: true },
+  redpanda: { len: 0.6, h: 0.3, w: 0.3, leg: 0.22, legW: 0.06, color: '#b5482a', legColor: '#2a1d18',
+    head: 0.24, tail: 'thick', tailLen: 0.6,
+    tailAngle: -1.7, arboreal: true, speed: 0.9 },
+  cougar: { len: 1.1, h: 0.45, w: 0.36, leg: 0.42, legW: 0.08, color: '#b88a5a', foot: '#a87a4a', head: 0.3,
+    tail: 'thin', tailLen: 0.85, tailAngle: -1.3, speed: 1.0, climber: true },
+  przewalski: { len: 1.05, h: 0.58, w: 0.44, leg: 0.52, legW: 0.085, color: '#c69a5e', sock: '#3a2e24', foot: '#2a221c', neck: 0.45,
+    neckTilt: 0.45, head: 0.32, tail: 'thin', tailLen: 0.6,
+    tailAngle: -0.3, tailColor: '#3a2e24', speed: 1.2, roller: true },
   // 鳥園
-  crane: { bird: true, len: 0.7, h: 0.45, w: 0.4, leg: 1.0, legW: 0.03, color: '#f6f4ef', neckColor: '#1e1c1c', headColor: '#1e1c1c', crown: '#d62a2a',
-    neckLen: 1.1, neckBend: 0.25, head: 0.16, beak: 'long', beakColor: '#c9c0a8', wing: '#f6f4ef', wingTip: '#1e1c1c', legColor: '#2a2624',
+  crane: { bird: true, len: 0.7, h: 0.45, w: 0.4, leg: 1.0, legW: 0.03, color: '#f6f4ef', neckColor: '#1e1c1c',
+    neckLen: 1.1, neckBend: 0.25, head: 0.16, legColor: '#2a2624',
     foot: '#2a2624', tail: 'short', tailColor: '#1e1c1c', speed: 0.8, filter: true, swim: 0.2 },
   spoonbill: { bird: true, len: 0.55, h: 0.36, w: 0.32, leg: 0.75, legW: 0.03, color: '#f4f2ec', neckLen: 0.8, neckBend: 0.3, head: 0.15,
-    beak: 'spoon', beakColor: '#1e1c1c', wing: '#f4f2ec', wingTip: '#e9e3d6', legColor: '#1e1c1c', foot: '#1e1c1c', tail: 'short', speed: 0.9,
+    legColor: '#1e1c1c', foot: '#1e1c1c', tail: 'short', speed: 0.9,
     filter: true, swim: 0.22 },
-  ibis: { bird: true, len: 0.52, h: 0.34, w: 0.3, leg: 0.7, legW: 0.03, color: '#e2382c', neckLen: 0.7, neckBend: 0.5, head: 0.14, beakColor: '#5a3424',
-    wing: '#e2382c', wingTip: '#1b1512', legColor: '#d8483c', foot: '#d8483c', tail: 'short', speed: 0.9, filter: true, swim: 0.22 },
-  pelican: { bird: true, len: 0.85, h: 0.5, w: 0.5, leg: 0.45, legW: 0.04, color: '#f4f0ea', neckLen: 0.7, neckBend: 0.6, neckW: 0.14, head: 0.2,
-    beak: 'pouch', beakColor: '#e8c060', pouch: '#f2b26a', wing: '#f4f0ea', wingTip: '#2a2624', legColor: '#e8a87a', foot: '#e8a87a', tail: 'short',
+  ibis: { bird: true, len: 0.52, h: 0.34, w: 0.3, leg: 0.7, legW: 0.03, color: '#e2382c', neckLen: 0.7, neckBend: 0.5, head: 0.14,
+    legColor: '#d8483c', foot: '#d8483c', tail: 'short', speed: 0.9, filter: true, swim: 0.22 },
+  pelican: { bird: true, len: 0.85, h: 0.5, w: 0.5, leg: 0.45, legW: 0.04, color: '#f4f0ea', neckLen: 0.7, neckBend: 0.6, head: 0.2,
+    legColor: '#e8a87a', foot: '#e8a87a', tail: 'short',
     speed: 0.7, swim: 0.3, filter: true },
-  eagle: { bird: true, len: 0.55, h: 0.45, w: 0.4, leg: 0.35, legW: 0.04, color: '#5a4632', neckColor: '#4a3a2a', headColor: '#2a2420', neckLen: 0.25,
-    neckBend: 0, neckW: 0.2, head: 0.22, beak: 'hook', beakColor: '#e8c040', wing: '#4a3a2a', wingTip: '#1e1a16', legColor: '#e8c040',
-    foot: '#e8c040', spots: { n: 8, color: '#efe6d4', size: 0.04 }, tail: 'short', tailColor: '#2a2420', speed: 0.7, arboreal: true },
-  mandarin: { bird: true, len: 0.5, h: 0.3, w: 0.3, leg: 0.15, legW: 0.03, color: '#7a5a3a', neckColor: '#e8803a', headColor: '#2f6f5a', neckLen: 0.2,
-    neckBend: 0, neckW: 0.18, head: 0.17, beak: 'duck', beakColor: '#d62a2a', crown: '#f4f2ec', wing: '#c96a2a', wingTip: '#2a3a6a',
+  eagle: { bird: true, len: 0.55, h: 0.45, w: 0.4, leg: 0.35, legW: 0.04, color: '#5a4632', neckColor: '#4a3a2a', neckLen: 0.25,
+    neckBend: 0, head: 0.22, legColor: '#e8c040',
+    foot: '#e8c040', tail: 'short', tailColor: '#2a2420', speed: 0.7, arboreal: true },
+  mandarin: { bird: true, len: 0.5, h: 0.3, w: 0.3, leg: 0.15, legW: 0.03, color: '#7a5a3a', neckColor: '#e8803a', neckLen: 0.2,
+    neckBend: 0, head: 0.17,
     legColor: '#e8a040', foot: '#e8a040', tail: 'short', tailColor: '#4a3a2a', speed: 0.8, swim: 0.35 },
-  pheasant: { bird: true, len: 0.6, h: 0.38, w: 0.3, leg: 0.35, legW: 0.035, color: '#2a2e5a', neckColor: '#1e2244', headColor: '#1e2244',
-    crown: '#f4f2ec', neckLen: 0.3, neckBend: 0.1, neckW: 0.16, head: 0.16, beak: 'short', beakColor: '#c9c0a8', wing: '#3a4a7a', wingTip: '#8a2a2a',
-    legColor: '#d62a2a', foot: '#d62a2a', tail: 'thin', tailLen: 0.7, tailW: 0.05, tailAngle: -0.4, tailColor: '#f4f2ec', speed: 1.0 },
-  macaw: { bird: true, len: 0.45, h: 0.35, w: 0.3, leg: 0.2, legW: 0.035, color: '#d62a2a', neckLen: 0.3, neckBend: 0, neckW: 0.18, head: 0.2,
-    beak: 'hook', beakColor: '#f2ece0', wing: '#2a6ad0', wingTip: '#f2c230', legColor: '#5a5450', foot: '#5a5450', tail: 'thin', tailLen: 0.8,
-    tailW: 0.05, tailAngle: -1.2, tailColor: '#d62a2a', speed: 0.8, arboreal: true },
+  pheasant: { bird: true, len: 0.6, h: 0.38, w: 0.3, leg: 0.35, legW: 0.035, color: '#2a2e5a', neckColor: '#1e2244',
+    neckLen: 0.3, neckBend: 0.1, head: 0.16,
+    legColor: '#d62a2a', foot: '#d62a2a', tail: 'thin', tailLen: 0.7, tailAngle: -0.4, tailColor: '#f4f2ec', speed: 1.0 },
+  macaw: { bird: true, len: 0.45, h: 0.35, w: 0.3, leg: 0.2, legW: 0.035, color: '#d62a2a', neckLen: 0.3, neckBend: 0, head: 0.2,
+    legColor: '#5a5450', foot: '#5a5450', tail: 'thin', tailLen: 0.8,
+    tailAngle: -1.2, tailColor: '#d62a2a', speed: 0.8, arboreal: true },
   // 極地動物區：企鵝（直立的高方塊身體、短脖子、翅膀變成鰭狀肢）
-  kingpenguin: { bird: true, len: 0.42, h: 0.82, w: 0.44, leg: 0.1, legW: 0.05, color: '#2a2e36', headColor: '#141416', neckColor: '#141416',
-    neckLen: 0.34, neckBend: 0, neckW: 0.2, head: 0.21, beak: 'long', beakColor: '#1e1c1c', front: '#f6f4ee', frontTop: '#f2b23a', cheek: '#f0901e',
-    wing: '#2a2e36', wingTip: '#1e2026', legColor: '#1e1c1c', foot: '#1e1c1c', tail: 'short', tailColor: '#1e2026', speed: 0.5, swim: 0.55, climber: true },
-  africanpenguin: { bird: true, len: 0.38, h: 0.62, w: 0.38, leg: 0.1, legW: 0.05, color: '#1e1e22', headColor: '#141416', neckColor: '#141416',
-    neckLen: 0.28, neckBend: 0, neckW: 0.18, head: 0.19, beak: 'short', beakColor: '#1e1c1c', front: '#f6f4ee', bands: 1, faceStripe: '#f6f4ee',
-    wing: '#1e1e22', wingTip: '#141416', legColor: '#1e1c1c', foot: '#2a2420', tail: 'short', tailColor: '#141416', speed: 0.55, swim: 0.55, climber: true },
-  magellanic: { bird: true, len: 0.4, h: 0.66, w: 0.4, leg: 0.1, legW: 0.05, color: '#24262c', headColor: '#141416', neckColor: '#141416',
-    neckLen: 0.28, neckBend: 0, neckW: 0.18, head: 0.19, beak: 'short', beakColor: '#2a2420', front: '#f6f4ee', bands: 2, faceStripe: '#f6f4ee',
-    wing: '#24262c', wingTip: '#141416', legColor: '#2a2420', foot: '#d8a0a0', tail: 'short', tailColor: '#141416', speed: 0.55, swim: 0.55, climber: true },
+  kingpenguin: { bird: true, len: 0.42, h: 0.82, w: 0.44, leg: 0.1, legW: 0.05, color: '#2a2e36', neckColor: '#141416',
+    neckLen: 0.34, neckBend: 0, head: 0.21,
+    legColor: '#1e1c1c', foot: '#1e1c1c', tail: 'short', tailColor: '#1e2026', speed: 0.5, swim: 0.55, climber: true },
+  africanpenguin: { bird: true, len: 0.38, h: 0.62, w: 0.38, leg: 0.1, legW: 0.05, color: '#1e1e22', neckColor: '#141416',
+    neckLen: 0.28, neckBend: 0, head: 0.19,
+    legColor: '#1e1c1c', foot: '#2a2420', tail: 'short', tailColor: '#141416', speed: 0.55, swim: 0.55, climber: true },
+  magellanic: { bird: true, len: 0.4, h: 0.66, w: 0.4, leg: 0.1, legW: 0.05, color: '#24262c', neckColor: '#141416',
+    neckLen: 0.28, neckBend: 0, head: 0.19,
+    legColor: '#2a2420', foot: '#d8a0a0', tail: 'short', tailColor: '#141416', speed: 0.55, swim: 0.55, climber: true },
   // 蟲蟲探索谷（insect：另一套產生器，六隻腳）
   // 大白斑蝶：白色半透明感的大翅膀、黑色翅脈和斑點
-  ideabutterfly: { insect: true, flyer: true, len: 0.5, h: 0.12, w: 0.12, leg: 0.12, legW: 0.018, color: '#1a1410', head: 0.1, antennaLen: 0.32,
-    wings: '#f4f2ea', hindWing: '#f0eee4', wingSize: 0.62, wingEdge: '#1a1410', spotColor: '#1a1410',
-    wingSpots: [[0.05, 0.3, 0.12], [0.3, 0.55, 0.1], [0.05, 0.78, 0.1], [-0.3, 0.35, 0.12], [-0.45, 0.6, 0.1], [0.35, 0.85, 0.08]], speed: 0.9 },
+  ideabutterfly: { insect: true, dotBody: '#f4f2ea', flyer: true, len: 0.5, h: 0.12, w: 0.12, leg: 0.12, legW: 0.018, color: '#1a1410', head: 0.1, antennaLen: 0.32,
+    wings: '#f4f2ea', wingSize: 0.62, wingEdge: '#1a1410',
+    speed: 0.9 },
   // 枯葉蝶：翅膀正面深藍紫色加一道橘色斜帶，合起來是枯葉的褐色
   kallima: { insect: true, flyer: true, len: 0.45, h: 0.12, w: 0.12, leg: 0.12, legW: 0.018, color: '#3a2a1e', head: 0.09, antennaLen: 0.28,
-    wings: '#2a2a5a', hindWing: '#4a3a5a', wingSize: 0.52, wingEdge: '#8a6a44', wingBand: '#e8862a', speed: 0.9 },
+    wings: '#2a2a5a', wingSize: 0.52, wingEdge: '#8a6a44', wingBand: '#e8862a', speed: 0.9 },
   // 獨角仙：深紅褐色的亮殼、頭上分叉的長角
   beetle: { insect: true, len: 0.62, h: 0.28, w: 0.36, leg: 0.2, legW: 0.035, color: '#3a2418', thorax: '#2e1c12', shell: '#4a2c1a', head: 0.14,
     horn: '#2a1810', antennaLen: 0.12, speed: 0.4, arboreal: true },
   // 紅鶴：兩隻腿、S 形脖子、彎曲的喙（bird 走另一套頭部與腿）
   // 熱帶雨林（第五輪補上）：雙角犀鳥、馬來長吻鱷、小爪水獺、棉頭絹猴、熊狸
-  hornbill: { bird: true, len: 0.7, h: 0.42, w: 0.36, leg: 0.3, legW: 0.04, color: '#1e1c1c', neckColor: '#f2e6b0', headColor: '#1e1c1c', neckLen: 0.35,
-    neckBend: 0.1, neckW: 0.16, head: 0.2, beak: 'long', beakColor: '#f2c94c', casque: '#e8a83a', wing: '#1e1c1c', wingBand: '#f6f4ee', wingTip: '#f6f4ee',
-    legColor: '#4a4442', foot: '#4a4442', tail: 'thin', tailLen: 0.8, tailW: 0.08, tailAngle: -1.3, tailColor: '#f6f4ee', speed: 0.8, arboreal: true },
-  gharial: { len: 1.6, h: 0.28, w: 0.42, leg: 0.12, legW: 0.07, color: '#5a5a3e', belly: '#c9c08a', foot: '#4a4a32', head: 0.22, snout: 0.9, snoutThin: 0.35,
-    snoutColor: '#5a5a3e', ear: 'none', ridge: '#46462e', tail: 'thick', tailLen: 1.2, tailW: 0.16, tailAngle: -1.55, tailColor: '#4f4f36', speed: 0.5, swim: 0.85 },
-  clawedotter: { len: 0.7, h: 0.24, w: 0.24, leg: 0.11, legW: 0.06, color: '#7a5a40', belly: '#e2cfae', foot: '#5a4230', head: 0.2, snout: 0.07,
-    snoutColor: '#e2cfae', ear: 'round', earSize: 0.035, tail: 'thick', tailLen: 0.45, tailW: 0.1, tailAngle: -1.45, speed: 1.2, swim: 0.85 },
-  tamarin: { len: 0.32, h: 0.2, w: 0.18, leg: 0.2, legW: 0.04, color: '#5a4a3a', belly: '#f2eee6', legColor: '#f2eee6', foot: '#2a2420', head: 0.18,
-    snout: 0.04, snoutColor: '#1e1c1c', face: '#1e1c1c', mane: '#f6f4ee', ear: 'none', tail: 'thin', tailLen: 0.7, tailW: 0.04, tailAngle: -2.4,
+  hornbill: { bird: true, len: 0.7, h: 0.42, w: 0.36, leg: 0.3, legW: 0.04, color: '#1e1c1c', neckColor: '#f2e6b0', neckLen: 0.35,
+    neckBend: 0.1, head: 0.2, wingBand: '#f6f4ee',
+    legColor: '#4a4442', foot: '#4a4442', tail: 'thin', tailLen: 0.8, tailAngle: -1.3, tailColor: '#f6f4ee', speed: 0.8, arboreal: true },
+  gharial: { len: 1.6, h: 0.28, w: 0.42, leg: 0.12, legW: 0.07, color: '#5a5a3e', foot: '#4a4a32', head: 0.22,
+    tail: 'thick', tailLen: 1.2, tailAngle: -1.55, tailColor: '#4f4f36', speed: 0.5, swim: 0.85 },
+  clawedotter: { len: 0.7, h: 0.24, w: 0.24, leg: 0.11, legW: 0.06, color: '#7a5a40', foot: '#5a4230', head: 0.2,
+    tail: 'thick', tailLen: 0.45, tailAngle: -1.45, speed: 1.2, swim: 0.85 },
+  tamarin: { len: 0.32, h: 0.2, w: 0.18, leg: 0.2, legW: 0.04, color: '#5a4a3a', legColor: '#f2eee6', foot: '#2a2420', head: 0.18,
+    tail: 'thin', tailLen: 0.7, tailAngle: -2.4,
     tailColor: '#8a5a3a', sitter: true, arboreal: true, speed: 1.3 },
-  binturong: { len: 0.95, h: 0.38, w: 0.34, leg: 0.24, legW: 0.08, color: '#1e1c1c', foot: '#151312', head: 0.26, snout: 0.12, snoutColor: '#2a2624',
-    face: '#6a6460', ear: 'round', earSize: 0.06, earRim: '#e8e2d8', tail: 'thick', tailLen: 0.95, tailW: 0.12, tailAngle: -1.9, speed: 0.6, arboreal: true },
+  binturong: { len: 0.95, h: 0.38, w: 0.34, leg: 0.24, legW: 0.08, color: '#1e1c1c', foot: '#151312', head: 0.26,
+    tail: 'thick', tailLen: 0.95, tailAngle: -1.9, speed: 0.6, arboreal: true },
   // 兒童區：家禽（雞）、狐猴（和非洲區同一種模型）
-  chicken: { bird: true, len: 0.42, h: 0.34, w: 0.28, leg: 0.22, legW: 0.035, color: '#f6f2e8', neckLen: 0.22, neckBend: 0, neckW: 0.16, head: 0.15,
-    beak: 'short', beakColor: '#f2c94c', comb: '#d62a2a', wing: '#ece6d8', legColor: '#f2c94c', foot: '#f2c94c', tail: 'thin', tailLen: 0.35,
-    tailW: 0.1, tailAngle: -0.6, tailColor: '#2a2420', speed: 0.9 },
+  chicken: { bird: true, len: 0.42, h: 0.34, w: 0.28, leg: 0.22, legW: 0.035, color: '#f6f2e8', neckLen: 0.22, neckBend: 0, head: 0.15,
+    legColor: '#f2c94c', foot: '#f2c94c', tail: 'thin', tailLen: 0.35,
+    tailAngle: -0.6, tailColor: '#2a2420', speed: 0.9 },
   // 鳥園：維多利亞冠鴿（鳩鴿區）
-  crownpigeon: { bird: true, len: 0.5, h: 0.36, w: 0.3, leg: 0.3, legW: 0.035, color: '#7d93b8', neckColor: '#8aa0c4', headColor: '#8aa0c4', neckLen: 0.25,
-    neckBend: 0.1, neckW: 0.15, head: 0.15, beak: 'short', beakColor: '#3a3a40', crest: '#9fb2d6', crestTip: '#f6f4ee', wing: '#6a80a6', wingBand: '#9a3a4a',
+  crownpigeon: { bird: true, len: 0.5, h: 0.36, w: 0.3, leg: 0.3, legW: 0.035, color: '#7d93b8', neckColor: '#8aa0c4', neckLen: 0.25,
+    neckBend: 0.1, head: 0.15, wingBand: '#9a3a4a',
     legColor: '#9a3a4a', foot: '#9a3a4a', tail: 'short', tailColor: '#5a6f94', speed: 0.8 },
   // 兩棲爬蟲動物館：緬甸蟒、輻射龜、綠鬣蜥、草莓箭毒蛙（都很小，展場是玻璃箱）
-  python: { len: 1.8, h: 0.16, w: 0.2, leg: 0.02, legW: 0.012, color: '#d9c48a', foot: '#d9c48a', head: 0.16, snout: 0.1, snoutColor: '#c9b47a', ear: 'none',
-    spots: { n: 9, size: 0.09, color: '#8a6a3a' }, tail: 'thick', tailLen: 1.2, tailW: 0.14, tailAngle: -1.5, tailColor: '#d9c48a', speed: 0.3 },
-  tortoise: { len: 0.55, h: 0.22, w: 0.42, leg: 0.1, legW: 0.07, color: '#8a7a5a', foot: '#6a5a40', head: 0.15, snout: 0.05, ear: 'none',
-    dome: '#3a3226', domeSpots: '#e8c85a', tail: 'short', tailColor: '#8a7a5a', speed: 0.2 },
-  iguana: { len: 0.6, h: 0.2, w: 0.2, leg: 0.12, legW: 0.045, color: '#6fa64a', belly: '#a8c87a', foot: '#4f7f3a', head: 0.16, snout: 0.12, ear: 'none',
-    ridge: '#4f7f3a', tail: 'thin', tailLen: 0.9, tailW: 0.06, tailAngle: -1.5, tailColor: '#5f8f42', tailRings: '#3f6a2e', speed: 0.5, arboreal: true },
-  dartfrog: { len: 0.3, h: 0.16, w: 0.24, leg: 0.1, legW: 0.05, color: '#d6282a', legColor: '#2a4ad0', foot: '#2a4ad0', head: 0.15, snout: 0.03, ear: 'none',
-    spots: { n: 5, size: 0.05, color: '#1e1c1c' }, speed: 0.6, hop: true },
+  python: { len: 1.8, h: 0.16, w: 0.2, leg: 0.02, legW: 0.012, color: '#d9c48a', foot: '#d9c48a', head: 0.16,
+    spots: { color: '#8a6a3a' }, tail: 'thick', tailLen: 1.2, tailAngle: -1.5, tailColor: '#d9c48a', speed: 0.3 },
+  tortoise: { len: 0.55, h: 0.22, w: 0.42, leg: 0.1, legW: 0.07, color: '#8a7a5a', foot: '#6a5a40', head: 0.15,
+    tail: 'short', tailColor: '#8a7a5a', speed: 0.2 },
+  iguana: { len: 0.6, h: 0.2, w: 0.2, leg: 0.12, legW: 0.045, color: '#6fa64a', foot: '#4f7f3a', head: 0.16,
+    tail: 'thin', tailLen: 0.9, tailAngle: -1.5, tailColor: '#5f8f42', speed: 0.5, arboreal: true },
+  dartfrog: { len: 0.3, h: 0.16, w: 0.24, leg: 0.1, legW: 0.05, color: '#d6282a', legColor: '#2a4ad0', foot: '#2a4ad0', head: 0.15,
+    spots: { color: '#1e1c1c' }, speed: 0.6, hop: true },
   flamingo: { bird: true, len: 0.62, h: 0.4, w: 0.36, leg: 0.95, legW: 0.03, color: '#f4a6b6', legColor: '#e88aa0', foot: '#e88aa0',
     head: 0.16, tail: 'short', tailColor: '#f19aae', speed: 0.8, swim: 0.22, filter: true },
-};
+};for (const k in SPECIES) SPECIES[k].look = k; // 外形寫在 looks.js，用同一個名字對應
 
 // 方塊堆疊（voxel）風格：所有零件都是方塊，參考 Reference/ 裡的積木動物圖
 const BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -230,486 +229,314 @@ const box = (color, sx, sy, sz, x, y, z) => part(BOX, color, sx, sy, sz, x, y, z
 // 貼在表面的花紋薄片：不投影
 const patch = (color, sx, sy, sz, x, y, z) => { const m = box(color, sx, sy, sz, x, y, z); m.castShadow = false; return m; };
 
-// 兩段式的腿：髖（藏在身體裡）→ 大腿 → 膝 → 小腿 → 蹄／掌，都是直直的方柱
-function makeLeg(s, x, z, hind) {
-  const hipY = -s.h * 0.1;
+// 兩段式的腿：髖（藏在身體裡）→ 大腿 → 膝 → 小腿 → 蹄／掌
+function legSizes(s, hind) {
   const total = (s.leg + s.h * 0.32) * (hind ? 1 : s.armLen || 1); // 紅毛猩猩的手臂比腳長很多
-  const footH = s.legW * 0.9;
-  const up = total * 0.5;
-  const low = total * 0.5 - footH * 0.5 + (hind ? total * 0.03 : 0);
-  const wU = s.legW * (hind ? 2.5 : 2.2);
-  const wL = s.legW * 1.9;
-  const color = s.legColor || s.color;
-  const hip = new THREE.Group();
-  hip.position.set(x, hipY, z);
-  hip.add(part(BOXD, color, wU, up + wL * 0.3, wU));
-  const knee = new THREE.Group();
+  const footH = s.legW * 0.9, up = total * 0.5;
+  return { up, low: total * 0.5 - footH * 0.5 + (hind ? total * 0.03 : 0), footH };
+}
+function makeLeg(s, l, x, z, hind) {
+  const { up, low, footH } = legSizes(s, hind);
+  const k = l.legThick || (s.bird && l.stubby ? 0.75 : l.torso === 'monkey' || l.torso === 'ape' ? 0.85 : 1), wU = s.legW * 2.3 * k, wL = s.legW * 1.75 * k;
+  const color = s.legColor || s.color, [lowC, upC] = l.legC || [];
+  const cU = upC || color, cL = lowC || s.sock || color, foot = !hind && l.hand ? l.hand : s.foot || color;
+  const hip = new THREE.Group(), knee = new THREE.Group();
+  hip.position.set(x, -s.h * 0.1, z);
   knee.position.y = -up;
   hip.add(knee);
-  knee.add(part(BOXD, s.sock || color, wL, low, wL)); // sock：小腿換深色（水豚）
-  if (s.legBands) for (let k = 0; k < s.legBands.n; k++) knee.add(patch(s.legBands.color, wL * 1.06, low * 0.07, wL * 1.06, 0, -low * (0.12 + k * 0.17), 0)); // legBands：小腿一圈圈橫紋（非洲野驢）
-  knee.add(box(s.foot || color, wL * 1.15, footH, wL * 1.1, wL * 0.08, -low - footH * 0.3, 0));
-  return { hip, knee, hind, baseHip: hind ? 0.3 : 0, baseKnee: hind ? -0.55 : 0 };
+  if (s.bird) {
+    hip.add(part(BOXD, s.color, wU * 1.5, up * 0.45, wU * 1.3)); // 腿根的羽毛
+    hip.add(part(BOXD, color, wL, up + wL * 0.3, wL));
+    knee.add(part(BOXD, color, wL, low, wL));
+    const f = Math.max(s.w * 0.4, 0.09); // 腳掌：三根往前的趾、一根往後
+    const y = -low - footH * 0.3;
+    for (const a of [-1, 0, 1]) { const t = box(l.toe || foot, f, 0.032, f * 0.24, f * 0.42, y, a * f * 0.3); t.rotation.y = -a * 0.4; knee.add(t); }
+    knee.add(box(l.toe || foot, f * 0.4, 0.03, f * 0.22, -f * 0.2, y, 0));
+    return { hip, knee, hind, baseHip: 0, baseKnee: 0 };
+  }
+  // 大腿上粗下細（兩段），後腿的臀部再寬一點
+  const deep = hind ? 1.3 : 1.08;
+  hip.add(part(BOXD, cU, wU * deep, up * 0.62, wU));
+  hip.add(part(BOXD, cU, (wU * deep + wL) / 2, up * 0.45 + wL * 0.3, (wU + wL) / 2, 0, -up * 0.55, 0));
+  knee.add(part(BOXD, cL, wL, low, wL));
+  if (l.legBands) {
+    const [c, n] = l.legBands;
+    for (let i = 0; i < n; i++) knee.add(patch(c, wL * 1.05, low * 0.42 / n, wL * 1.05, 0, -low * ((i + 0.4) / n) * 0.9, 0));
+    for (let i = 0; i < 2; i++) hip.add(patch(c, (wU * deep + wL) / 2 * 1.05, up * 0.09, (wU + wL) / 2 * 1.05, 0, -up * (0.68 + i * 0.2), 0));
+  }
+  if (l.legFn) for (const side of [1, -1]) { // 腿上的斑點
+    for (const [g, w, len, n] of [[hip, wU * deep, up * 0.6, 2], [knee, wL, low * 0.7, 2]]) for (let i = 0; i < n; i++) {
+      g.add(patch(l.legFn, w * 0.34, w * 0.34, 0.012, w * (i % 2 ? 0.18 : -0.2), -len * (0.35 + i * 0.5), side * ((g === hip ? wU : wL) / 2 + 0.004)));
+    }
+  }
+  knee.add(box(foot, wL * 1.25, footH, wL * 1.15, wL * 0.14, -low - footH * 0.3, 0));
+  const pillar = l.torso === 'heavy'; // 大象、犀牛、河馬：直直的柱子腿
+  return { hip, knee, hind, baseHip: hind ? (pillar ? 0.1 : 0.3) : 0, baseKnee: hind ? (pillar ? -0.18 : -0.55) : 0 };
 }
 
-// 昆蟲（insect）：頭、胸、腹三節方塊，六隻細腳、兩根觸角；蝴蝶有前後兩對大翅膀（wings），獨角仙有長角（horn）
-function buildInsect(s, R) {
-  const root = new THREE.Group(), rig = new THREE.Group(), body = new THREE.Group();
-  root.add(rig); rig.add(body);
-  const { len: L, h: H, w: W, leg } = s;
-  body.position.y = leg + H * 0.5;
-  const torso = box(s.color, L * 0.55, H, W); // 腹部
-  torso.position.x = -L * 0.22;
-  body.add(torso);
-  if (s.shell) { // 甲蟲的翅鞘：腹部上面一片亮亮的硬殼，中間一道縫
-    body.add(box(s.shell, L * 0.6, H * 0.5, W * 1.08, -L * 0.2, H * 0.32, 0));
-    body.add(patch('#120c08', L * 0.6, 0.012, 0.02, -L * 0.2, H * 0.58, 0));
+// 坐姿（靈長類、大貓熊、無尾熊、狐獴）：依身體和四肢的長度算出屁股坐在地上、腳掌和手放好的角度
+function sitPose(s) {
+  const { len: L, h: H, leg } = s, th = s.sitTilt || (s.upright ? 1.32 : 1.12), sn = Math.sin(th), cs = Math.cos(th);
+  const d = L * 0.47 * sn + H * 0.36 * cs; // 身體中心離地
+  const hind = legSizes(s, true), arm = legSizes(s, false);
+  const yh = d - L * 0.3 * sn - H * 0.1 * cs, ys = d + L * 0.3 * sn - H * 0.1 * cs;
+  const lowH = hind.low + hind.footH * 0.8, reach = arm.up + arm.low + arm.footH * 0.8;
+  let al = 2.0;
+  while (al > 0.9 && yh - hind.up * Math.cos(al) > lowH) al -= 0.05;
+  const kneeY = yh - hind.up * Math.cos(al);
+  const be = Math.acos(Math.max(-1, Math.min(1, kneeY / lowH))) * (kneeY < lowH * 0.45 ? 1 : -0.6);
+  // 手夠長就撐在地上（兩段式：手肘往後彎，手掌落在肩膀前面一點），不然放在膝蓋、肚子前面
+  let ua = 0.3, fa = 1.0;
+  if (reach > ys * 1.02) {
+    const f = Math.min(0.4 * reach, L * 0.3 + s.head * 0.3), lo = reach - arm.up, dd = Math.min(reach * 0.999, Math.hypot(ys, f)), base = Math.atan2(f, ys);
+    ua = base - Math.acos(Math.max(-1, Math.min(1, (arm.up ** 2 + dd ** 2 - lo ** 2) / (2 * arm.up * dd))));
+    fa = base + Math.acos(Math.max(-1, Math.min(1, (lo ** 2 + dd ** 2 - arm.up ** 2) / (2 * lo * dd))));
   }
-  body.add(box(s.thorax || s.color, L * 0.3, H * 0.95, W * 0.85, L * 0.2, H * 0.05, 0)); // 胸
-  if (s.stripes) for (let k = 0; k < 3; k++) body.add(patch(s.stripes, L * 0.06, H * 1.02, W * 1.02, -L * (0.05 + k * 0.14), 0, 0));
-  const head = new THREE.Group();
+  const hs = s.head * 1.2, up = L * 0.4 + hs * 0.36, fwd = -hs * 0.12;
+  return {
+    th, y: d - (leg + H * 0.42), hip: al - th, knee: be - al,
+    arm: ua - th, elbow: fa - ua,
+    head: new THREE.Vector3(up * sn + fwd * cs, up * cs - fwd * sn, 0), tail: -1.62 - th,
+  };
+}
+
+// 昆蟲（insect）：頭、胸、腹三節，六隻細腳、兩根觸角；蝴蝶有前後翅，獨角仙有長角和翅鞘
+function buildInsect(s, R) {
+  const root = new THREE.Group(), rig = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
+  root.add(rig); rig.add(body);
+  const { len: L, h: H, w: W, leg } = s, hs = s.head;
+  body.position.y = leg + H * 0.5;
+  const torso = sculpt(s.shell ? 0.034 : 0.026, s.shell ? [
+    E(-L * 0.18, H * 0.06, 0, L * 0.4, H * 0.62, W * 0.56, s.shell, 2.3), P(-L * 0.18, -H * 0.4, 0, L * 0.5, H * 0.3, W, '#24140c'),
+    E(L * 0.24, H * 0.04, 0, L * 0.17, H * 0.54, W * 0.5, s.thorax, 2.3), poly([[L * 0.28, H * 0.5, 0], [L * 0.38, H * 0.95, 0], [L * 0.5, H * 1.05, 0]], 0.035, 0.025, s.horn),
+  ] : [poly([[-L * 0.5, -H * 0.1, 0], [-L * 0.1, 0, 0]], H * 0.3, H * 0.45, s.color), E(L * 0.12, H * 0.05, 0, L * 0.18, H * 0.6, W * 0.6, s.color)],
+  s.shell ? (x, y, z) => (y > 0 && x < L * 0.07 && Math.abs(z) < 0.034 ? '#1a0e08' : x < L * 0.09 && x > L * 0.04 ? '#1a0e08' : null) : (x) => (s.dotBody && Math.sin(x * 90) > 0.4 ? s.dotBody : null));
+  body.add(torso);
   head.position.set(L * 0.42, H * 0.1, 0);
   body.add(head);
-  const hs = s.head;
-  head.add(box(s.headColor || s.color, hs, hs * 0.9, hs * 1.1));
+  head.add(sculpt(0.026, [E(0, 0, 0, hs * 0.55, hs * 0.5, hs * 0.55, s.color),
+    // 獨角仙：頭上一根往上彎、末端分叉的長角
+    s.horn && [poly([[hs * 0.3, hs * 0.2, 0], [hs * 1.2, hs * 0.9, 0], [hs * 1.9, hs * 2.1, 0], [hs * 1.95, hs * 2.7, 0]], 0.045, 0.034, s.horn), poly([[hs * 1.92, hs * 2.6, 0], [hs * 1.95, hs * 3.1, 0.1], [hs * 1.75, hs * 3.4, 0.16]], 0.032, 0.026, s.horn)]]));
   for (const side of [1, -1]) {
-    head.add(patch('#0e0a08', hs * 0.3, hs * 0.4, 0.02, hs * 0.2, hs * 0.1, side * hs * 0.56));
-    head.add(patch('#ffffff', hs * 0.1, hs * 0.1, 0.022, hs * 0.26, hs * 0.2, side * hs * 0.565));
-    // 觸角：往前上方伸，蝴蝶的末端膨大
-    const an = new THREE.Group();
+    head.add(patch('#0e0a08', hs * 0.4, hs * 0.45, 0.03, hs * 0.22, hs * 0.1, side * hs * 0.54));
+    head.add(patch('#ffffff', hs * 0.12, hs * 0.12, 0.034, hs * 0.3, hs * 0.2, side * hs * 0.545));
+    const an = new THREE.Group(); // 觸角往前上方伸，蝴蝶的末端膨大
     an.position.set(hs * 0.3, hs * 0.4, side * hs * 0.2);
-    an.rotation.set(side * 0.35, 0, -0.6);
-    an.add(part(BOXD, s.antenna || '#1a1410', 0.02, s.antennaLen || 0.3, 0.02).rotateZ(Math.PI));
-    if (s.wings) an.add(box(s.antenna || '#1a1410', 0.05, 0.06, 0.05, 0, s.antennaLen || 0.3, 0));
+    an.rotation.set(side * 0.35, 0, -0.75);
+    an.add(part(BOXD, '#1a1410', 0.016, s.antennaLen, 0.016).rotateZ(Math.PI));
+    if (s.wings) an.add(box('#1a1410', 0.032, 0.06, 0.032, 0, s.antennaLen, 0));
     head.add(an);
   }
-  // 獨角仙：頭上一根往上彎、末端分叉的長角，胸前再一根短角
-  if (s.horn) {
-    const hn = new THREE.Group();
-    hn.position.set(hs * 0.4, hs * 0.2, 0);
-    hn.rotation.z = -0.9;
-    hn.add(part(BOXD, s.horn, 0.07, 0.42, 0.07).rotateZ(Math.PI));
-    const tip = new THREE.Group(); tip.position.y = 0.42; tip.rotation.z = 0.7; hn.add(tip);
-    tip.add(part(BOXD, s.horn, 0.06, 0.18, 0.06).rotateZ(Math.PI));
-    for (const side of [1, -1]) tip.add(box(s.horn, 0.04, 0.1, 0.04, 0, 0.2, side * 0.05));
-    head.add(hn);
-    const th = part(BOXD, s.horn, 0.06, 0.22, 0.06, L * 0.24, H * 0.5, 0).rotateZ(Math.PI - 0.4);
-    body.add(th);
-  }
-  // 六隻腳：每隻先往外張開（外層群組），髖、膝和四腳動物一樣給 pose 擺動
+  // 六隻腳：先往外張開（外層群組），髖、膝和四腳動物一樣給 pose 擺動
   const legs = [];
-  for (const [x, hind] of [[L * 0.3, false], [L * 0.15, false], [L * 0.0, true]]) for (const side of [1, -1]) {
+  for (const [x, hind, yaw] of [[L * 0.3, false, 0.5], [L * 0.12, false, 0], [-L * 0.04, true, -0.5]]) for (const side of [1, -1]) {
     const splay = new THREE.Group();
-    splay.position.set(x, -H * 0.3, side * W * 0.4);
-    splay.rotation.x = side * 0.75;
-    const hip = new THREE.Group();
-    splay.add(hip);
-    hip.add(part(BOXD, s.legColor || '#1a1410', s.legW, leg * 0.6, s.legW));
-    const knee = new THREE.Group();
-    knee.position.y = -leg * 0.6;
-    hip.add(knee);
-    knee.add(part(BOXD, s.legColor || '#1a1410', s.legW * 0.8, leg * 0.75, s.legW * 0.8));
-    knee.rotation.x = -side * 0.9; // 小腿往下折回地面
+    splay.position.set(x, -H * 0.2, side * W * 0.36);
+    splay.rotation.set(-side * 1.15, -side * yaw, 0, 'YXZ');
+    const hip = new THREE.Group(), knee = new THREE.Group(), a = leg * 0.9;
+    splay.add(hip); hip.add(knee);
+    hip.add(part(BOXD, s.legColor || '#1a1410', s.legW * 1.2, a, s.legW * 1.2));
+    knee.position.y = -a;
+    knee.rotation.x = side * 0.95; // 小腿往下折回地面
+    knee.add(part(BOXD, s.legColor || '#1a1410', s.legW, leg * 0.62, s.legW));
     body.add(splay);
     legs.push({ hip, knee, hind, baseHip: 0, baseKnee: 0, insect: true });
   }
-  // 蝴蝶翅膀：前翅＋後翅兩片薄板，花紋是貼在上面的方塊（wingSpots）
+  // 蝴蝶翅膀：上面一層是翅膀正面，下面一層是合起來時看到的背面
   let wings = null;
-  if (s.wings) {
-    wings = [1, -1].map((side) => {
-      const w = new THREE.Group();
-      w.position.set(L * 0.15, H * 0.4, side * W * 0.3);
-      const fw = s.wingSize;
-      w.add(box(s.wings, fw * 0.75, 0.025, fw, fw * 0.2, 0, side * fw * 0.5));
-      w.add(box(s.hindWing || s.wings, fw * 0.6, 0.024, fw * 0.75, -fw * 0.3, -0.004, side * fw * 0.4));
-      if (s.wingEdge) {
-        w.add(box(s.wingEdge, fw * 0.75, 0.03, fw * 0.12, fw * 0.2, 0, side * fw * 0.96));
-        w.add(box(s.wingEdge, fw * 0.12, 0.03, fw, fw * 0.55, 0, side * fw * 0.5));
+  if (s.wings) wings = [1, -1].map((side) => {
+    const w = new THREE.Group(), f = s.wingSize, u = 0.024, leaf = !!s.wingBand;
+    w.position.set(L * 0.12, H * 0.4, side * W * 0.3);
+    const e = (x, z, rx, rz, c, p) => E(x * f, 0, side * z * f, rx * f, u, rz * f, c, p);
+    const edge = s.wingEdge, inner = s.wings;
+    w.add(sculpt(u, [
+      e(-0.3, 0.36, 0.36, 0.4, edge, 2.2), { ...e(-0.3, 0.34, 0.31, 0.35, inner, 2.2), paint: true },
+      leaf && C(-0.45 * f, 0, side * 0.2 * f, -0.82 * f, 0, side * 0.12 * f, 0.09 * f, 0.03 * f, edge),
+      e(0.16, 0.56, 0.32, 0.5, edge, 2.1), C(0.05 * f, 0, side * 0.1 * f, 0.38 * f, 0, side * (leaf ? 1.12 : 0.98) * f, 0.13 * f, 0.09 * f, edge),
+      { ...e(0.15, 0.52, 0.27, 0.44, inner, 2.1), paint: true },
+    ], (x, y, z, c) => {
+      const X = x / f, Z = Math.abs(z) / f;
+      if (leaf) {
+        if (y < 0) return Math.abs(X * 0.9 - (Z - 0.35) * 0.55) < 0.03 ? '#5a3c22' : Math.sin((X + Z) * 26) > 0.86 ? '#7a5632' : '#a87c4c'; // 背面：像枯葉，一條葉脈
+        if (X > 0 && Math.abs(Z - 0.62 + X * 0.35) < 0.1) return s.wingBand;
+        return c === inner ? (X < -0.1 ? '#3b4a8c' : '#2c3a86') : Z > 0.9 ? '#1e1a2e' : c;
       }
-      for (const [u, v, k] of s.wingSpots || []) w.add(box(s.spotColor || '#1a1410', fw * k, 0.032, fw * k, fw * u, 0, side * fw * v));
-      if (s.wingBand) w.add(box(s.wingBand, fw * 0.16, 0.031, fw * 0.8, fw * 0.32, 0, side * fw * 0.55));
-      w.userData.side = side;
-      body.add(w);
-      return w;
-    });
-  }
+      if (c !== inner) return null;
+      const a = Math.atan2(Z - 0.02, X), [d] = cells(X, 0, Z, 0.24);
+      return Math.abs(Math.sin(a * 5.5)) < 0.13 || d < 0.2 ? edge : null; // 大白斑蝶：黑色翅脈和斑點
+    }, false));
+    w.userData.side = side;
+    body.add(w);
+    return w;
+  });
   return { root, rig, body, legs, head, torso, tail: null, ball: null, wings, trunk: null, sac: null, spec: s };
 }
 
 function buildAnimal(s, R) {
   if (s.insect) return buildInsect(s, R);
-  const root = new THREE.Group();
-  const rig = new THREE.Group();
-  const body = new THREE.Group();
+  const l = LOOK[s.look];
+  const root = new THREE.Group(), rig = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   root.add(rig); rig.add(body);
   const { len: L, h: H, w: W, leg } = s;
   body.position.y = leg + H * 0.42;
+  const hs = s.head * (l.headK || 1) * (s.bird ? 1.1 : 1.2); // 積木風格的頭比較大
+  const u = l.u || Math.max(L / 22, Math.min(H, W) / 9) * (l.uK || 1), hu = hs * (l.headU || 0.115);
+  const b = (x, y, z, rx, ry, rz, c, p) => E(x * L, y * H, z * W, rx * L, ry * H, rz * W, c, p);
 
-  // 身體：中段＋略高的胸＋臀，三塊方塊疊出階梯狀的輪廓
-  const torso = box(s.color, L, H, W);
-  body.add(torso);
-  body.add(box(s.color, L * 0.45, H * 1.06, W * 1.04, L * 0.26, H * 0.03, 0));
-  body.add(box(s.color, L * 0.42, H * 0.98, W * 1.02, -L * 0.27, 0, 0));
-  // 某個 x 位置身體外側的半寬與頂面高度（花紋要貼在最外層）
-  const sideAt = (x) => (x > L * 0.04 ? W * 0.52 : x < -L * 0.06 ? W * 0.51 : W * 0.5);
-  const topAt = (x) => (x > L * 0.04 ? H * 0.56 : x < -L * 0.06 ? H * 0.49 : H * 0.5);
-  if (s.belly) body.add(box(s.belly, L * 0.78, H * 0.3, W * 1.06, 0, -H * 0.37, 0));
-  if (s.mane) body.add(box(s.mane, L * 0.7, H * 0.16, W * 0.5, L * 0.1, H * 0.6, 0));
-  // 馬來貘：身體中後段一圈白色
-  if (s.saddle) body.add(box(s.saddle, L * 0.5, H * 1.02, W * 1.06, -L * 0.16, 0, 0));
-  // 大食蟻獸：從胸口斜到背上的黑色寬帶，外緣一道白邊（一階一階的方塊）
-  if (s.sash) for (let k = 0; k < 4; k++) {
-    const f = k / 3, x = L * (0.32 - f * 0.34), y = H * (-0.28 + f * 0.62);
-    for (const side of [1, -1]) {
-      body.add(patch(s.sashEdge, L * 0.16, H * 0.24, 0.02, x + L * 0.09, y, side * (sideAt(x) + 0.012)));
-      body.add(patch(s.sash, L * 0.16, H * 0.26, 0.02, x, y, side * (sideAt(x) + 0.016)));
+  // 頭的位置和脖子
+  const shapes = [];
+  if (s.bird) {
+    const nk = s.neckLen ?? 1, bend = s.neckBend ?? 1;
+    let pts = [0, 0.22, -0.04, 0.1].map((dx, k) => [L * ((l.stubby ? 0.27 : 0.36) + dx * bend), H * (k ? 0.3 : 0.15) + [0, 0.42, 0.86, 1.22][k] * nk, 0]);
+    if (l.wing.flipper) pts = [[0, H * 0.2, 0], [L * 0.04, H * 0.5 + hs * 0.3, 0]];
+    const r1 = l.neckW || hs * 0.44, r0 = l.neckW ? l.neckW * 1.5 : hs * 0.62, n = pts.length - 1;
+    for (let k = 0; k < n; k++) {
+      const c = (k === 0 ? l.neckBase : l.neckTop) || s.neckColor || s.color;
+      shapes.push(C(...pts[k], ...pts[k + 1], lerp(r0, r1, k / n), lerp(r0, r1, (k + 1) / n), c));
+      if (l.neckNape && k) shapes.push({ ...C(pts[k][0] - r1, pts[k][1], 0, pts[k + 1][0] - r1, pts[k + 1][1], 0, r1 * 0.9, r1 * 0.9, l.neckNape), paint: true });
     }
-    if (k === 3) body.add(patch(s.sash, L * 0.16, 0.02, W * 1.05, x, topAt(x) + 0.01, 0));
+    head.position.set(...pts[n]);
+  } else if (l.neck || s.neck) {
+    const tilt = s.neckTilt ?? 0.45, sn = Math.sin(tilt), cs = Math.cos(tilt);
+    const pts = l.neck ? l.neck(s) : [[L * 0.3, H * 0.12], [L * 0.5 + sn * s.neck * 0.74, H * 0.2 + cs * s.neck * 1.02]];
+    const r0 = Math.min(H * 0.4, W * 0.46) * (l.neckR || 1), r1 = hs * 0.33 * (l.neckR || 1), n = pts.length - 1;
+    const c = l.fluffy || s.color;
+    for (let k = 0; k < n; k++) {
+      const [ax, ay] = pts[k], [bx, by] = pts[k + 1], d = Math.hypot(bx - ax, by - ay), px = -(by - ay) / d, py = (bx - ax) / d; // p：脖子背面的方向
+      const ra = lerp(r0, r1, k / n), rb = lerp(r0, r1, (k + 1) / n);
+      shapes.push(C(ax, ay, 0, bx, by, 0, ra, rb, c, 1.1));
+      if (l.mane) shapes.push(C(ax + px * (ra + 0.01), ay + py * (ra + 0.01), 0, bx + px * (rb + 0.03), by + py * (rb + 0.03), 0, 0.05, 0.05, l.mane[0], 0.05 / l.mane[1]));
+      const front = l.neckBelly || l.neckFringe;
+      if (front) shapes.push({ ...C(ax - px * ra, ay - py * ra, 0, bx - px * rb, by - py * rb, 0, ra * 0.7, rb * 0.7, front), paint: true });
+      if (l.neckBand) shapes.push(P(lerp(ax, bx, 0.25) - px * ra * 0.6, lerp(ay, by, 0.25) - py * ra * 0.6, 0, 0.06, 0.05, ra, l.neckBand));
+    }
+    head.position.set(...pts[n], 0);
+  } else head.position.set(...(l.headAt ? [l.headAt[0] * L, l.headAt[1]] : [L * 0.47, H * 0.16 + (l.headUp ?? s.headUp ?? 0) * (l.headUp ? H : 1)]), 0);
+
+  // 身體
+  const base = l.torso ? scaled(TORSO[l.torso](s.color), L, H, W) : [];
+  const extra = l.body ? [l.body(s, b)].flat(3).filter(Boolean) : [];
+  if (l.extra) extra.push(...[l.extra(s)].flat(3));
+  if (l.fluffy) for (let i = 0; i < 26; i++) { // 羊毛：一球一球的
+    const a = i * 2.4, x = ((i * 0.618) % 1 - 0.5) * L * 0.95, r = W * 0.2;
+    extra.push(E(x, Math.sin(a) * H * 0.42, Math.abs(Math.cos(a)) * W * 0.42, r, r, r, i % 3 ? l.fluffy : '#e8dabe'));
   }
+  if (l.spikes) for (let x = -0.46; x < 0.42; x += 0.075) extra.push(E(x * L, H * 0.48, 0, 0.02, l.spikes[1], 0.02, l.spikes[0]));
+  if (!l.tail && s.tail === 'short') extra.push(E(-L * 0.52, H * 0.18, 0, 0.07, 0.1, 0.06, s.tailColor || s.color));
+  if (l.tail === 'puff') extra.push(E(-L * 0.52, H * 0.2, 0, 0.13, 0.15, 0.12, l.fluffy));
+  const shag = l.shag && ((x, y, z) => (Math.sin(x * 55 + Math.abs(z) * 30) > 0.55 && Math.sin(y * 24 + x * 9) > -0.3 ? l.shag : null));
+  const torso = sculpt(u, [...base, ...shapes, ...extra], mix(shag, l.fn?.(s)), !l.asym);
+  body.add(torso);
 
   // 腿：[左前, 右前, 左後, 右後]
+  const primate = l.torso === 'monkey' || l.torso === 'ape';
+  const oz = W * (l.legOut || (primate ? 0.4 : 0.27));
   const legs = s.bird
-    ? [makeLeg(s, 0, W * 0.22, false), makeLeg(s, 0, -W * 0.22, false)]
-    : [
-      makeLeg(s, L * 0.3, W * 0.27, false), makeLeg(s, L * 0.3, -W * 0.27, false),
-      makeLeg(s, -L * 0.3, W * 0.27, true), makeLeg(s, -L * 0.3, -W * 0.27, true),
-    ];
-  legs.forEach((l) => body.add(l.hip));
+    ? [makeLeg(s, l, 0, W * 0.24, false), makeLeg(s, l, 0, -W * 0.24, false)]
+    : [makeLeg(s, l, L * 0.3, oz, false), makeLeg(s, l, L * 0.3, -oz, false), makeLeg(s, l, -L * 0.3, primate ? W * 0.32 : oz, true), makeLeg(s, l, -L * 0.3, primate ? -W * 0.32 : -oz, true)];
+  legs.forEach((g, i) => { if (l.noLegs || (l.frontOnly && i > 1)) g.hip.clear(), g.hip.add(g.knee), g.knee.clear(); body.add(g.hip); });
 
-  // 頭
-  const head = new THREE.Group();
-  const hs = s.head * (s.bird ? 1 : 1.2); // 積木風格的頭比較大
-  let wings = null;
-  if (s.bird) {
-    // 長脖子：一節節方塊往上疊成 S 形
-    // neckLen：脖子長度倍數；neckBend：S 形彎曲程度（紅鶴 1，鶴、鴯鶓比較直）
-    const nk = s.neckLen ?? 1, bend = s.neckBend ?? 1, nw = s.neckW || 0.11;
-    const pts = [0, 0.22, -0.04, 0.1].map((dx, k) => [L * (0.4 + dx * bend), H * (k ? 0.3 : 0.25) + [0, 0.42, 0.86, 1.22][k] * nk]);
-    for (let k = 0; k < pts.length - 1; k++) {
-      const [x0, y0] = pts[k], [x1, y1] = pts[k + 1];
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      const seg = box(s.neckColor || s.color, nw, len + 0.08, nw, (x0 + x1) / 2, (y0 + y1) / 2, 0);
-      seg.rotation.z = -Math.atan2(x1 - x0, y1 - y0);
-      body.add(seg);
-    }
-    head.position.set(...pts[3], 0);
-    head.add(box(s.headColor || s.neckColor || s.color, hs * 1.15, hs * 0.85, hs * 0.8, 0, 0, 0));
-    const bc = s.beakColor || '#f2e6dc';
-    if (!s.beak) {
-      // 紅鶴：往下彎的喙，前端黑色
-      const beak = box(bc, hs * 0.95, hs * 0.38, hs * 0.36, hs * 0.85, -hs * 0.12, 0);
-      beak.rotation.z = -0.45;
-      head.add(beak);
-      const tip = box('#1b1512', hs * 0.5, hs * 0.36, hs * 0.34, hs * 1.15, -hs * 0.5, 0);
-      tip.rotation.z = -1.0;
-      head.add(tip);
-    } else if (s.beak === 'long') {
-      head.add(box(bc, hs * 1.7, hs * 0.22, hs * 0.22, hs * 1.35, -hs * 0.1, 0)); // 鶴：又長又直
-    } else if (s.beak === 'spoon') {
-      head.add(box(bc, hs * 1.5, hs * 0.18, hs * 0.2, hs * 1.25, -hs * 0.12, 0)); // 琵鷺：前端扁平的湯匙
-      head.add(box(bc, hs * 0.45, hs * 0.14, hs * 0.5, hs * 2.05, -hs * 0.12, 0));
-    } else if (s.beak === 'pouch') {
-      head.add(box(bc, hs * 2.2, hs * 0.2, hs * 0.34, hs * 1.6, 0, 0)); // 鵜鶘：長長的上喙＋下面的喉囊
-      head.add(box(s.pouch || '#f2b8a0', hs * 1.7, hs * 0.5, hs * 0.3, hs * 1.4, -hs * 0.32, 0));
-    } else if (s.beak === 'hook') {
-      head.add(box(bc, hs * 0.5, hs * 0.4, hs * 0.34, hs * 0.75, -hs * 0.02, 0)); // 猛禽：短而彎的鉤喙
-      head.add(box(bc, hs * 0.22, hs * 0.36, hs * 0.26, hs * 0.98, -hs * 0.24, 0));
-    } else if (s.beak === 'duck') {
-      head.add(box(bc, hs * 0.8, hs * 0.2, hs * 0.5, hs * 0.85, -hs * 0.16, 0)); // 鴨：扁平的喙
-    } else {
-      head.add(box(bc, hs * 0.55, hs * 0.26, hs * 0.3, hs * 0.75, -hs * 0.1, 0)); // short：鴯鶓
-    }
-    if (s.crown) head.add(box(s.crown, hs * 0.6, hs * 0.12, hs * 0.6, -hs * 0.05, hs * 0.46, 0)); // 丹頂鶴頭頂的紅色
-    if (s.casque) head.add(box(s.casque, hs * 1.3, hs * 0.38, hs * 0.32, hs * 0.85, hs * 0.3, 0)); // 犀鳥喙上的盔突
-    if (s.comb) { // 雞冠和肉垂
-      head.add(box(s.comb, hs * 0.7, hs * 0.42, hs * 0.14, 0, hs * 0.6, 0));
-      head.add(box(s.comb, hs * 0.22, hs * 0.36, hs * 0.12, hs * 0.55, -hs * 0.5, 0));
-    }
-    if (s.crest) for (let k = 0; k < 5; k++) { // 冠鴿頭上一把扇形的蕾絲羽冠
-      const f = box(s.crest, hs * 0.08, hs * 0.8, hs * 0.08, -hs * 0.1 + (k - 2) * hs * 0.14, hs * 0.75, 0);
-      f.rotation.z = (k - 2) * 0.25;
-      head.add(f);
-      head.add(box(s.crestTip || '#f6f4ee', hs * 0.14, hs * 0.12, hs * 0.14, -hs * 0.1 + (k - 2) * hs * 0.32, hs * 1.12, 0));
-    }
-    // 企鵝：白色的前胸（front）、國王企鵝胸口上方的橘黃色（frontTop）和耳後的橘色斑（cheek）、
-    // 黑腳企鵝和麥哲倫企鵝胸前的黑色環帶（bands：1 或 2 條）和臉上繞過眼睛的白色條紋（faceStripe）
-    if (s.front) {
-      body.add(patch(s.front, 0.02, H * 0.86, W * 0.86, L / 2 + 0.012, -H * 0.06, 0));
-      for (const side of [1, -1]) body.add(patch(s.front, L * 0.42, H * 0.7, 0.02, L * 0.28, -H * 0.12, side * (W * 0.52 + 0.014))); // 側面靠前的半邊也是白的
-      if (s.frontTop) body.add(patch(s.frontTop, 0.02, H * 0.22, W * 0.7, L / 2 + 0.016, H * 0.3, 0));
-      for (let k = 0; k < (s.bands || 0); k++) {
-        body.add(patch(s.bandColor || '#141414', 0.02, H * 0.07, W * 0.88, L / 2 + 0.018, H * (0.22 - k * 0.16), 0));
-        for (const side of [1, -1]) body.add(patch(s.bandColor || '#141414', L * 0.5, H * 0.07, 0.02, L * 0.25, H * (0.22 - k * 0.16), side * (W / 2 + 0.012)));
+  // 頭和眼睛（眼睛貼在雕塑的表面上）
+  const skull = sculpt(hu, scaled(l.head, hs), l.headFn?.(hs));
+  head.add(skull);
+  body.add(head);
+  const eye = l.eye;
+  for (const side of [1, -1]) {
+    const lay = (c, k, out, dx = 0, dy = 0) => {
+      if (eye.front) {
+        const [y, z, e] = eye.front, w = hs * e * k;
+        head.add(patch(c, 0.02, w, w, skull.userData.frontX(y * hs, z * hs) + out, y * hs + dy * hs * e, side * (z * hs + dx * hs * e)));
+      } else {
+        const [x, y, e] = eye, w = hs * e * k;
+        head.add(patch(c, w, w, 0.02, x * hs + dx * hs * e, y * hs + dy * hs * e, side * (skull.userData.sideZ(x * hs, y * hs) + out)));
       }
-    }
-    if (s.cheek) for (const side of [1, -1]) head.add(patch(s.cheek, hs * 0.5, hs * 0.4, 0.02, -hs * 0.15, -hs * 0.05, side * (hs * 0.41)));
-    if (s.faceStripe) for (const side of [1, -1]) {
-      head.add(patch(s.faceStripe, hs * 0.9, hs * 0.1, 0.02, -hs * 0.05, hs * 0.26, side * (hs * 0.41)));
-      head.add(patch(s.faceStripe, hs * 0.1, hs * 0.55, 0.02, -hs * 0.5, -hs * 0.02, side * (hs * 0.41)));
-    }
-    for (const side of [1, -1]) head.add(box('#14100e', hs * 0.18, hs * 0.18, hs * 0.06, hs * 0.22, hs * 0.12, side * hs * 0.41));
-    // 翅膀收在身體兩側，點牠時會拍動
-    wings = [1, -1].map((side) => {
-      const w = new THREE.Group();
-      w.position.set(0, H * 0.3, side * W * 0.5);
-      if (s.front) w.add(box(s.wing, L * 0.36, H * 0.62, 0.06, -L * 0.24, -H * 0.18, 0)); // 企鵝：窄窄的鰭狀肢貼在身體後半
-      else {
-        w.add(box(s.wing || '#ec7d95', L * 0.72, H * 0.55, 0.06, -L * 0.05, -H * 0.2, 0));
-        w.add(box(s.wingTip || '#1b1512', L * 0.26, H * 0.24, 0.07, -L * 0.36, -H * 0.3, 0));
-      }
-      w.userData.side = side;
-      body.add(w);
-      return w;
-    });
-    body.add(head);
-  } else if (s.neck) {
-    // neckTilt：脖子往前傾的角度，0 是直立（羊駝），梅花鹿約 0.45
-    const nw = W * 0.5, tilt = s.neckTilt ?? 0.45;
-    const sn = Math.sin(tilt), cs = Math.cos(tilt);
-    const nx = L * 0.44 + sn * s.neck * 0.35, ny = H * 0.2 + cs * s.neck * 0.47;
-    const neck = box(s.fluff || s.color, nw, s.neck + H * 0.3, nw, nx, ny, 0);
-    neck.rotation.z = -tilt;
-    body.add(neck);
-    if (s.neckMane) {
-      const mane = box(s.neckMane, nw * 0.35, s.neck + H * 0.2, nw * 0.4, nx - cs * nw * 0.58, ny + sn * nw * 0.58, 0);
-      mane.rotation.z = -tilt;
-      body.add(mane);
-    }
-    head.position.set(L * 0.5 + sn * s.neck * 0.74, H * 0.2 + cs * s.neck * 1.02, 0);
-  } else {
-    head.position.set(L * 0.47, H * 0.16 + (s.headUp || 0), 0);
+    };
+    if (l.eyeRing || l.eyeColor) lay(l.eyeRing || l.eyeColor, 1.5, -0.004);
+    lay('#14100e', 1, 0.001);
+    lay('#ffffff', 0.34, 0.006, 0.2, 0.24);
   }
-  if (!s.bird) body.add(head);
-  const hc = hs * 0.35;
-  const headColor = s.headColor || s.color;
+
+  // 大長臂猿的喉囊：唱歌時鼓起來（scale 由 pose 控制，不合併）
   let sac = null;
-  if (!s.bird) {
-    const hx = hs * 1.05, hy = hs * 0.95, hz = hs * 0.95;
-    const xf = hc + hx / 2; // 臉的正面
-    head.add(box(headColor, hx, hy, hz, hc, 0, 0));
-    // 靈長類、狐獴：眼睛長在正面；其他動物長在兩側
-    const front = !!(s.upright || s.face);
-    let faceX = xf;
-    if (s.faceRing) { head.add(patch(s.faceRing, hs * 0.04, hy * 0.86, hz * 0.9, xf + hs * 0.01, -hs * 0.02, 0)); faceX += hs * 0.03; }
-    if (s.face) { head.add(patch(s.face, hs * 0.05, hy * 0.66, hz * 0.7, faceX + hs * 0.01, -hs * 0.06, 0)); faceX += hs * 0.035; }
-    const thin = s.snoutThin || 1; // 大食蟻獸的長管狀吻部
-    const sl = s.snout * 1.1 + hs * 0.1, sh = hs * 0.48 * thin, sw = hs * 0.58 * thin;
-    const sx = faceX + sl / 2 - hs * 0.06, sy = -hs * 0.2 - (1 - thin) * hs * 0.12;
-    head.add(box(s.snoutColor || headColor, sl, sh, sw, sx, sy, 0));
-    // 鼻頭：吻部前端上緣一塊深色方塊
-    head.add(patch('#1b1512', hs * 0.1, sh * 0.42, sw * 0.62, sx + sl / 2 + hs * 0.02, sy + sh * 0.22, 0));
-    // 眼睛：黑色方塊＋左上角一小格白色亮點
-    for (const side of [1, -1]) {
-      const ex = front ? faceX + hs * 0.02 : xf - hs * 0.14;
-      const ey = hs * 0.12, ez = front ? side * hs * 0.2 : side * (hz / 2 + hs * 0.01);
-      const ew = hs * 0.2, eh = hs * 0.22;
-      if (s.mask) head.add(patch(s.mask, front ? 0.01 : hs * 0.4, hs * 0.32, front ? hs * 0.34 : 0.01, front ? ex - 0.002 : ex - hs * 0.04, ey, front ? ez : ez - side * 0.004));
-      head.add(front ? patch('#14100e', hs * 0.05, eh, ew, ex, ey, ez) : patch('#14100e', ew, eh, hs * 0.05, ex, ey, ez));
-      head.add(front
-        ? patch('#ffffff', hs * 0.06, hs * 0.06, hs * 0.06, ex + hs * 0.01, ey + hs * 0.05, ez + side * hs * 0.04)
-        : patch('#ffffff', hs * 0.06, hs * 0.06, hs * 0.06, ex + hs * 0.04, ey + hs * 0.05, ez + side * hs * 0.01));
-    }
-    if (s.cap) head.add(box(s.cap, hx * 1.04, hs * 0.22, hz * 1.04, hc - hs * 0.04, hy / 2 - hs * 0.06, 0));
-    if (s.cheekPads) for (const side of [1, -1]) head.add(box(s.cheekPads, hs * 0.14, hs * 1.0, hs * 0.34, xf - hs * 0.04, -hs * 0.02, side * (hz / 2 + hs * 0.13)));
-    if (s.throat) head.add(box(s.throat, hs * 0.62, hs * 0.26, hz * 0.7, hc + hs * 0.12, -hy / 2 - hs * 0.06, 0));
-    // 大長臂猿的喉囊：唱歌時鼓起來（scale 由 pose 控制，不合併）
-    if (s.sac) {
-      sac = box(s.sac, hs * 0.6, hs * 0.6, hs * 0.6, hc + hs * 0.2, -hy / 2 - hs * 0.12, 0);
-      sac.userData.dynamic = true;
-      sac.userData.r = hs * 0.6;
-      head.add(sac);
-    }
-    if (s.foreheadStripes) for (const z of [hs * 0.1, -hs * 0.1]) head.add(patch(s.foreheadStripes, hx * 0.62, 0.012, hs * 0.08, hc + hx * 0.18, hy / 2 + 0.004, z));
-    const es = s.earSize || 0;
-    const earColor = s.earColor || headColor;
-    for (const side of [1, -1]) {
-      if (s.ear === 'pointy') {
-        // 兩層方塊疊成三角形的耳朵
-        const e = new THREE.Group();
-        e.position.set(hc - hs * 0.12, hy / 2, side * hs * 0.3);
-        e.rotation.x = side * 0.3;
-        e.add(box(earColor, es * 0.4, es * 0.9, es * 0.9, 0, es * 0.42, 0));
-        e.add(box(earColor, es * 0.36, es * 0.8, es * 0.48, 0, es * 1.2, 0));
-        head.add(e);
-      } else if (s.ear === 'round') {
-        const ey = hy / 2 + es * 0.2, ez = side * (hz / 2 - es * 0.2);
-        head.add(box(earColor, es * 0.5, es * 1.3, es * 1.3, hc - hs * 0.12, ey, ez));
-        // 無尾熊耳朵外圈的白毛：後面墊一塊比耳朵大一圈的淺色方塊
-        if (s.earRim) head.add(box(s.earRim, es * 0.4, es * 1.65, es * 1.65, hc - hs * 0.12 - es * 0.12, ey + es * 0.05, ez + side * es * 0.1));
-      } else if (s.ear === 'fan') {
-        // 大象的大耳朵：貼在頭兩側的扁方片
-        const e = box(headColor, es * 1.4, es * 1.8, es * 0.16, hc - hs * 0.3, -hs * 0.02, side * (hz / 2 + es * 0.1));
-        e.rotation.y = side * 0.35; // 往後張開一點
-        head.add(e);
-      } else if (s.ear === 'long') {
-        const e = new THREE.Group();
-        e.position.set(hc - hs * 0.2, hy / 2, side * hs * 0.2);
-        e.rotation.set(side * 0.15, 0, 0.2);
-        e.add(box(headColor, es * 0.9, es * 4.2, es * 1.6, 0, es * 2, 0));
-        e.add(patch('#f0c4c0', es * 0.3, es * 3.2, es * 1.0, es * 0.32, es * 2.1, 0));
-        head.add(e);
-      }
-      if (s.horns) {
-        const h = new THREE.Group();
-        h.position.set(hc - hs * 0.02, hy / 2, side * hs * 0.18);
-        h.rotation.z = 0.55;
-        h.add(box(s.hornColor || '#1a1614', 0.06, 0.14, 0.06, 0, 0.06, 0));
-        h.add(box(s.hornColor || '#1a1614', 0.045, 0.12, 0.045, -0.01, 0.17, 0));
-        head.add(h);
-      }
-      // 羚羊的長角：一節節往後上方伸，螺旋角每節左右錯開一點（longHorns：長度、顏色、往後傾、往外張）
-      if (s.longHorns) {
-        const lh = s.longHorns, h = new THREE.Group(), n = 5, sl = lh.len / n;
-        h.position.set(hc - hs * 0.08, hy / 2, side * hs * 0.16);
-        h.rotation.set(side * (lh.spread || 0.15), 0, lh.back ?? 0.5);
-        for (let k = 0; k < n; k++) {
-          const tw = lh.twist ? (k % 2 ? 1 : -1) * 0.02 : 0, w = 0.07 * (1 - k * 0.12);
-          h.add(box(lh.color || '#3a2e24', w, sl * 1.05, w, tw, sl * (k + 0.5), lh.curve ? -k * k * 0.01 : 0));
-        }
-        head.add(h);
-      }
-      if (s.tusks) {
-        const tl = s.tuskLen || 0.12;
-        const t = box('#f2ead8', tl * 0.28, tl, tl * 0.28, sx + sl * 0.25, sy - (tl > 0.2 ? tl * 0.45 : -sh * 0.3), side * sw * 0.5);
-        t.rotation.set(side * 0.25, 0, tl > 0.2 ? -2.2 : 0); // 長象牙往前下方伸出去
-        head.add(t);
-      }
-      if (s.antlers) {
-        // 鹿角：一根主幹往後上方，前面分出一叉
-        const a = new THREE.Group();
-        a.position.set(hc - hs * 0.05, hy / 2, side * hs * 0.2);
-        a.rotation.x = side * -0.3;
-        a.add(part(BOXD, '#d9c7a3', 0.05, 0.44, 0.05).rotateZ(Math.PI - 0.35));
-        const b = part(BOXD, '#d9c7a3', 0.045, 0.18, 0.045, 0.07, 0.2, 0);
-        b.rotation.z = Math.PI + 0.5;
-        a.add(b);
-        head.add(a);
-      }
-    }
+  if (s.sac) {
+    sac = box(s.sac, hs * 0.6, hs * 0.6, hs * 0.6, hs * 0.5, -hs * 0.55, 0);
+    sac.userData.dynamic = true;
+    sac.userData.r = hs * 0.6;
+    head.add(sac);
   }
 
-  if (!s.bird) {
-    // 犀牛：鼻子上一大一小兩支角
-    if (s.noseHorn) {
-      const hx0 = hc + hs * 0.6;
-      head.add(box(s.noseHorn, hs * 0.22, hs * 0.5, hs * 0.22, hx0 + hs * 0.25, -hs * 0.02 + hs * 0.25, 0));
-      head.add(box(s.noseHorn, hs * 0.16, hs * 0.28, hs * 0.16, hx0 - hs * 0.08, hs * 0.18 + hs * 0.1, 0));
-    }
-    // 公獅的鬃毛：頭後面一圈比頭大的方塊，胸前再垂一塊
-    if (s.ruff) {
-      head.add(box(s.ruff, hs * 0.7, hs * 1.6, hs * 1.6, hc - hs * 0.55, hs * 0.02, 0));
-      head.add(box(s.ruff, hs * 0.6, hs * 0.5, hs * 1.1, hc - hs * 0.2, -hs * 0.65, 0));
-    }
-  }
-  // 駱駝的駝峰（humps：1 或 2 個）
-  if (s.humps) for (let k = 0; k < s.humps; k++) {
-    const x = s.humps === 1 ? 0 : (k ? -0.2 : 0.2) * L;
-    body.add(box(s.humpColor || s.color, L * 0.26, H * 0.5, W * 0.7, x, H * 0.62, 0));
-    body.add(box(s.humpColor || s.color, L * 0.16, H * 0.2, W * 0.5, x, H * 0.92, 0));
-  }
-
-  // 象鼻：一節節往下垂、越來越細的方塊，trunk 群組可以整條捲起來
+  // 象鼻：一節節往下垂、越來越細，trunk 群組可以整條捲起來
   let trunk = null;
   if (s.trunk) {
     trunk = new THREE.Group();
-    trunk.position.set(hc + hs * 0.5, -hs * 0.12, 0);
+    trunk.position.set(hs * 0.68, -hs * 0.08, 0);
     let node = trunk;
-    for (let k = 0; k < 5; k++) {
-      const r = hs * (0.26 - k * 0.03), seg = hs * 0.32;
+    for (let k = 0; k < 7; k++) {
+      const r = hs * (0.25 - k * 0.022), seg = hs * 0.25;
       const j = new THREE.Group();
       if (k) j.position.y = -seg;
-      j.add(part(BOXD, headColor, r * 2, seg * 1.1, r * 2));
-      j.rotation.z = k === 0 ? 0.3 : -0.07; // 根部往前伸，末端往身體捲一點
+      j.add(part(BOXD, k % 2 ? s.color : l.eyeRing || s.trunkRing || s.color, r * 2, seg * 1.12, r * 1.85));
+      j.rotation.z = k === 0 ? 0.32 : k > 4 ? 0.22 : -0.09; // 根部往前伸，鼻尖微微往前勾
       node.add(j);
       node = j;
     }
     // 噴水：鼻尖一束半透明的水柱，只在洗澡時出現
     const spray = new THREE.Mesh(CONE, new THREE.MeshStandardMaterial({ color: '#cfeefa', transparent: true, opacity: 0.7, emissive: '#7fd0e8', emissiveIntensity: 0.3 }));
     spray.scale.set(hs * 0.5, hs * 1.6, hs * 0.5);
-    spray.position.y = -hs * 0.32 - hs * 0.8;
+    spray.position.y = -hs * 0.25 - hs * 0.8;
     spray.visible = false;
     node.add(spray);
     trunk.userData.spray = spray;
     head.add(trunk);
   }
-  // 臺灣黑熊胸前的白色 V 字
-  if (s.chestV) for (const side of [1, -1]) {
-    const v = patch(s.chestV, 0.02, H * 0.4, W * 0.12, L * 0.485 + 0.01, H * 0.02, side * W * 0.11);
-    v.rotation.x = side * 0.55;
-    body.add(v);
-  }
-  // 斑點：方形色塊貼在身體兩側和背上
-  if (s.spots) for (let i = 0; i < s.spots.n * 1.6; i++) {
-    const sz = s.spots.size * (0.8 + R() * 0.5) * 1.2;
-    const x = (R() * 2 - 1) * L * 0.42;
-    if (R() < 0.3) body.add(patch(s.spots.color, sz, 0.012, sz, x, topAt(x) + 0.004, (R() * 2 - 1) * W * 0.36));
-    else {
-      const side = R() < 0.5 ? 1 : -1;
-      body.add(patch(s.spots.color, sz, sz, 0.012, x, (R() * 2 - 1) * H * 0.34 + H * 0.06, side * (sideAt(x) + 0.004)));
-    }
-  }
-  // 老虎的直條紋：兩側直條＋背上一段
-  if (s.bands) for (let i = 0; i < s.bands.n; i++) {
-    const x = (-0.42 + (0.84 * i) / (s.bands.n - 1)) * L;
-    for (const side of [1, -1]) body.add(patch(s.bands.color, L * 0.04, H * (0.45 + (i % 2) * 0.15), 0.012, x, H * 0.18, side * (sideAt(x) + 0.004)));
-    body.add(patch(s.bands.color, L * 0.04, 0.012, W * 0.7, x, topAt(x) + 0.004, 0));
-  }
-  // 羊毛：身體表面一顆顆蓬鬆的小方塊
-  if (s.fluff) for (let i = 0; i < 14; i++) {
-    const sz = W * (0.3 + R() * 0.12), x = (R() * 2 - 1) * L * 0.4;
-    const v = 0.2 + R() * (Math.PI - 0.4);
-    body.add(box(s.fluff, sz, sz * 0.8, sz, x, H * 0.45 * Math.sin(v), W * 0.45 * Math.cos(v)));
-  }
-  // 小野豬背上的淡色縱紋
-  if (s.stripes) for (const side of [1, -1]) for (let k = 0; k < 3; k++) {
-    body.add(patch(s.stripes, L * 0.8, H * 0.07, 0.012, 0, H * (0.05 + k * 0.13), side * (W * 0.52 + 0.004)));
-  }
-  // 穿山甲的鱗片：一圈圈比身體略大的方環，疊出一節節的盔甲
-  if (s.scales) for (let i = 0; i < 6; i++) {
-    const x = (i / 5 - 0.5) * L * 0.84;
-    body.add(box(s.scales, L * 0.1, topAt(x) * 2 + H * 0.06, sideAt(x) * 2 + W * 0.06, x, H * 0.03, 0));
-  }
 
-  // 烏龜的殼：比身體寬一圈的高拱殼，上面幾塊深色的盾片；鱷魚背上一排鱗脊（ridge）
-  if (s.dome) {
-    body.add(box(s.dome, L * 1.08, H * 0.75, W * 1.2, 0, H * 0.45, 0));
-    body.add(box(s.dome, L * 0.8, H * 0.35, W * 0.9, 0, H * 0.95, 0));
-    if (s.domeSpots) for (const [x, z] of [[0, 0], [0.28, 0.25], [-0.28, 0.25], [0.28, -0.25], [-0.28, -0.25]]) body.add(patch(s.domeSpots, L * 0.18, 0.03, W * 0.18, x * L, H * 1.13, z * W));
-  }
-  if (s.ridge) for (let i = 0; i < 7; i++) body.add(box(s.ridge, L * 0.06, H * 0.16, W * 0.5, (i / 6 - 0.5) * L * 0.85, topAt((i / 6 - 0.5) * L * 0.85) + H * 0.05, 0));
+  // 翅膀：收在身體兩側的一片，點牠時會拍動
+  let wings = null;
+  if (s.bird) wings = [1, -1].map((side) => {
+    const { c, tip, bands, flipper } = l.wing, w = new THREE.Group(), z = side * u * 0.5;
+    w.position.set(0, H * 0.3, side * W * 0.47);
+    w.add(sculpt(u, flipper
+      ? [E(-L * 0.08, -H * 0.24, z, L * 0.2, H * 0.4, 0.01, c), E(-L * 0.12, -H * 0.5, z, L * 0.13, H * 0.18, 0.01, c)]
+      : [E(-L * 0.06, -H * 0.16, z, L * 0.36, H * 0.32, 0.01, c), C(-L * 0.2, -H * 0.12, z, -L * 0.56, -H * 0.2, z, H * 0.2, H * 0.07, c)],
+    (x, y) => { let k = x < -L * 0.4 ? tip : null; for (const [t, bc] of bands || []) if (y + H * 0.16 < t * H) k = bc; return k; }, false));
+    w.userData.side = side;
+    body.add(w);
+    return w;
+  });
 
-  // 尾巴
+  // 尾巴（往 -y 長，再整條轉到往後的角度）
   let tail = null;
-  if (s.tail === 'short') {
-    body.add(box(s.tailColor || s.color, 0.12, 0.14, 0.1, -L * 0.52, H * 0.18, 0));
-  } else if (s.tail) {
+  if (l.tail && l.tail !== 'puff') {
+    const t = l.tail, len = t.pts ? -t.pts.at(-1)[0] : s.tailLen, r0 = t.w || t.r[0], r1 = t.r ? t.r[1] : r0 * (t.bulb ? 0.6 : t.taper || 0.8), c = t.c || s.tailColor || s.color;
     tail = new THREE.Group();
-    tail.position.set(-L * 0.46, s.tail === 'thick' ? -H * 0.02 : H * 0.12, 0);
+    tail.position.set(-L * 0.45, s.tail === 'thick' ? 0 : H * 0.2, 0);
+    s.tailAngle = t.snake ? -Math.PI / 2 : s.tailAngle ?? -0.4;
     tail.rotation.z = s.tailAngle;
-    const tw = (s.tailW || 0.03) * 2;
-    tail.add(part(BOXD, s.tailColor || s.color, tw, s.tailLen * 0.55, tw));
-    tail.add(part(BOXD, s.tailColor || s.color, tw * 0.7, s.tailLen * 0.47, tw * 0.7, 0, -s.tailLen * 0.53, 0));
-    // 環紋尾巴（浣熊、長鼻浣熊）：比尾巴略粗的一圈圈色帶
-    if (s.tailRings) for (let k = 1; k <= 4; k++) {
-      const f = k / 5, rr = (f < 0.5 ? tw : tw * 0.7) * 1.12;
-      tail.add(box(s.tailRings, rr, s.tailLen * 0.09, rr, 0, -f * s.tailLen, 0));
-    }
-    if (s.scales) for (let i = 1; i < 4; i++) tail.add(box(s.scales, tw * (1.25 - i * 0.12), 0.06, tw * (1.25 - i * 0.12), 0, -i * s.tailLen * 0.24, 0));
+    const n = t.snake ? 18 : 6, pts = t.pts ? t.pts.map(([y, x]) => [x, y, 0])
+      : Array.from({ length: n + 1 }, (_, i) => { const f = i / n; return t.snake ? [0, -f * len, Math.sin((0.86 + L * 0.45 + f * len) * 5.6) * 0.27 * (1 - f * 0.5)] : [-(t.curl || 0) * len * 0.4 * f * f, -len * f, 0]; });
+    const list = poly(pts, r0, r1, c, t.fz || 1), end = pts.at(-1);
+    if (t.bulb) list.push(E(0, -len * 0.5, 0, r0 * t.bulb, len * 0.42, r0 * t.bulb, c));
+    if (t.tuft && !t.cut) list.push(E(end[0], end[1], 0, r0 * 1.7, Math.max(0.07, len * 0.12), r0 * 1.7, t.tuft));
+    tail.add(sculpt(Math.min(u, Math.max(r0 * 0.7, 0.024)), list, (x, y, z, k) => {
+      if (t.bands && ((-y / len) * t.bands[1]) % 1 > 0.55) return t.bands[0];
+      if (t.tip && -y > len * 0.82) return t.tip;
+      if (t.cut && -y > len * t.cut) return t.tuft;
+      return t.fn?.()(x, y, z, k);
+    }, !t.snake));
     body.add(tail);
   }
 
-  // 穿山甲睡覺時捲成方方的球
+  // 穿山甲睡覺時捲成一顆球
   let ball = null;
   if (s.ball) {
     ball = new THREE.Group();
-    ball.add(box(s.color, 0.62, 0.56, 0.58));
-    for (const a of [-0.2, 0, 0.2]) ball.add(box(s.scales, 0.1, 0.62, 0.64, a, 0, 0));
-    ball.position.y = 0.28;
+    ball.add(sculpt(0.06, [E(0, 0, 0, 0.34, 0.31, 0.29, s.color, 2.2)], (x, y, z) => ((Math.floor(x / 0.06) + Math.floor((Math.abs(y) > 0.2 ? z : y) / 0.06)) & 1 ? '#5f452c' : '#94714a')));
+    ball.position.y = 0.3;
     ball.visible = false;
     root.add(ball);
   }
-
-  return { root, rig, body, legs, head, torso, tail, ball, wings, trunk, sac, spec: s };
+  const sit = s.sitter ? sitPose(s) : null;
+  return { root, rig, body, legs, head, headAt: head.position.clone(), sit, torso, tail, ball, wings, trunk, sac, spec: s };
 }
 
 const SIZE = 0.85; // 全部動物一起縮放（資料裡的 scale 再乘上這個）
@@ -720,7 +547,7 @@ function pose(a, st, t) {
   const move = Math.min(1, st.speed / s.speed);
   const react = st.react > 0 ? st.react / REACT : 0;
   // 紅鶴停下來時收起一隻腳
-  const tuck = s.bird && st.wait > 0 ? 1 - move : 0;
+  const tuck = s.bird && !LOOK[s.look].stubby && !LOOK[s.look].noTuck && st.wait > 0 ? 1 - move : 0;
   const lie = s.sitter ? 0 : Math.max(st.restK, st.lieK || 0);
   const sit = s.sitter ? Math.max(st.restK, st.sitK) : 0;
 
@@ -735,8 +562,10 @@ function pose(a, st, t) {
       hip = lerp(hip, lg.hind ? 1.25 : -1.25, lie);
       knee = lerp(knee, lg.hind ? -2.3 : 2.3, lie);
     }
-    hip = lerp(hip, lg.hind ? 1.35 : -0.75, sit);
-    knee = lerp(knee, lg.hind ? -1.9 : 0.1, sit);
+    if (sit) {
+      hip = lerp(hip, lg.hind ? a.sit.hip : a.sit.arm, sit);
+      knee = lerp(knee, lg.hind ? a.sit.knee : a.sit.elbow, sit);
+    }
     // 跳躍時四腳收起來
     if (st.airK) {
       hip = lerp(hip, lg.hind ? 0.9 : -0.9, st.airK * 0.7);
@@ -751,8 +580,9 @@ function pose(a, st, t) {
     lg.hip.rotation.z = hip;
     lg.knee.rotation.z = knee;
   });
-  // upright：狐獴、長臂猿坐著時幾乎直立
-  a.body.rotation.z = sit * (s.upright ? 1.3 : 0.75) + (st.pitch || 0);
+  // 坐著時身體立起來（upright：狐獴、長臂猿幾乎直立），角度由 sitPose 算好
+  const th = a.sit ? a.sit.th : 0;
+  a.body.rotation.z = sit * th + (st.pitch || 0);
   // 打滾：躺下來左右翻；蹭背：身體貼著木樁前後磨
   a.body.rotation.x = Math.sin(t * 2.4 + st.seed) * 1.1 * (st.rollK || 0) + Math.sin(t * 6) * 0.14 * (st.scratchK || 0);
   // 長臂猿吊在樹枝上：身體直立、雙手往上抓樹枝、雙腳垂下，輕輕擺盪
@@ -770,17 +600,21 @@ function pose(a, st, t) {
   const bounce = s.hop ? 0.9 * s.h : 0.04 * s.leg; // 兔子用跳的
   // 被點到時開心地跳兩下
   const jump = react ? Math.abs(Math.sin((1 - react) * Math.PI * 2)) * (s.h * 0.9 + 0.08) : 0;
-  a.rig.position.y = -lie * (s.leg * 0.95 + s.h * 0.12) - sit * s.leg * 0.35 + Math.abs(Math.sin(st.phase)) * bounce * move + jump;
+  a.rig.position.y = -lie * (s.leg * 0.95 + s.h * 0.12) + sit * (a.sit ? a.sit.y : 0) + Math.abs(Math.sin(st.phase)) * bounce * move + jump;
   if (hang) {
     // 手掌剛好碰到樹枝：身體中心 + 前半身 + 整條手臂 = 樹枝高度
     const hangY = st.barY - (s.leg + s.h * 0.42) - s.len * 0.3 - (s.leg + s.h * 0.32) * (s.armLen || 1);
     a.rig.position.y = lerp(a.rig.position.y, hangY, hang);
   }
-  a.head.rotation.z = -st.headDown * 0.65 - lie * 0.18 - sit * (s.upright ? 1.15 : 0.6) + Math.sin(t * 0.9 + st.seed) * 0.05 + react * 0.25;
+  a.head.rotation.z = -st.headDown * 0.65 - lie * 0.18 - sit * th + Math.sin(t * 0.9 + st.seed) * 0.05 + react * 0.25;
   a.head.rotation.y = Math.sin(t * 0.5 + st.seed * 3) * 0.3 * (1 - move) + Math.sin(t * 14) * 0.35 * react;
   // 站哨：頭左右來回張望
   if (st.alertK) a.head.rotation.y = lerp(a.head.rotation.y, Math.sin(t * 1.7 + st.seed) * 1.0 + Math.sin(t * 4.3) * 0.15, st.alertK);
   if (hang) a.head.rotation.z = lerp(a.head.rotation.z, -1.45, hang);
+  if (a.sit) { // 坐著、吊著時頭移到肩膀上面，尾巴貼著地往後
+    a.head.position.lerpVectors(a.headAt, a.sit.head, Math.max(sit, hang));
+    if (a.tail) a.tail.rotation.z = lerp(s.tailAngle, a.sit.tail, sit);
+  }
   // 吼猴吼叫：抬頭朝天
   if (st.howlK) a.head.rotation.z += 0.8 * st.howlK;
   if (a.sac) a.sac.scale.setScalar(a.sac.userData.r * (0.35 + (st.howlK || 0) * (1.25 + Math.sin(t * 6) * 0.15)));
@@ -813,7 +647,7 @@ function pose(a, st, t) {
     a.head.rotation.z -= 0.9 * st.filterK;
     a.head.rotation.y = lerp(a.head.rotation.y, Math.sin(t * 3 + st.seed) * 0.6, st.filterK);
   }
-  a.torso.scale.y = s.h * (1 + Math.sin(t * 2.2 + st.seed) * 0.025 * (0.4 + st.restK));
+  a.torso.scale.y = (1 + Math.sin(t * 2.2 + st.seed) * 0.025 * (0.4 + st.restK));
   if (a.tail) a.tail.rotation.x = Math.sin(t * (react ? 14 : 3) + st.seed) * (react ? 0.6 : 0.25) * (1 - st.restK);
   if (a.ball) {
     const curled = st.restK > 0.6;
@@ -910,7 +744,6 @@ export async function spawnAnimals(scene, data) {
     const e = info.enclosure;
     for (let i = 0; i < 1; i++) { // 每種動物只放一隻（使用者：動物不要有複數）
       const spec = { ...SPECIES[info.model] };
-      if (info.model === 'deer' && i === 0) spec.antlers = true;
       const a = buildAnimal(spec, R);
       a.root.scale.setScalar((info.scale || 1) * SIZE * (0.94 + R() * 0.12));
       scene.add(a.root);
@@ -1216,7 +1049,7 @@ export async function spawnAnimals(scene, data) {
         const body = (s.leg + s.h * 0.5) * scale;
         const pool = poolAt(h.hab, st.pos.x, st.pos.z);
         const sinkTo = st.diving || (s.burrow && !active && dist < 0.5 && st.restK > 0.5) ? (s.leg + s.h) * scale * 1.6
-          : pool && !pool.mud && s.swim ? body * s.swim
+          : pool && !pool.mud && s.swim ? Math.max(0, body * s.swim - (s.sitter ? 0 : st.restK * (s.leg * 0.95 + s.h * 0.12) * scale)) // 趴下時身體已經低了，少沉一點，背才會露出水面
           : pool && pool.mud && st.lieK > 0.1 ? body * 0.15 * st.lieK : 0;
         // 大象在水裡停下來時，用鼻子往背上噴水
         st.sprayK = approach(st.sprayK || 0, s.sprayer && active && pool && !pool.mud && st.wait > 0 && Math.sin(t * 0.8 + st.seed) > -0.2 ? 1 : 0, dt * 1.5);
